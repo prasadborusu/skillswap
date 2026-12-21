@@ -1,3 +1,4 @@
+import re
 import uuid
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -15,10 +16,34 @@ from app.services.audit_service import record_audit_log
 
 router = APIRouter(tags=["Skill Videos"])
 
+_DRIVE_FILE_RE = re.compile(r"drive\.google\.com/(?:file/d/|open\?id=|uc\?.*id=)([a-zA-Z0-9_-]+)")
+_YT_RE = re.compile(r"(?:youtube\.com/watch\?v=|youtu\.be/)([a-zA-Z0-9_-]+)")
+
+
+def _to_embed_url(raw_url: str) -> tuple[str, bool]:
+    url = raw_url.strip()
+    m_drive = _DRIVE_FILE_RE.search(url)
+    if m_drive:
+        return f"https://drive.google.com/file/d/{m_drive.group(1)}/preview", True
+    m_yt = _YT_RE.search(url)
+    if m_yt:
+        return f"https://www.youtube.com/embed/{m_yt.group(1)}", True
+    return url, False
+
 
 def _serialize_video(db: Session, vid: SkillVideo) -> SkillVideoOut:
     uploader = db.get(User, vid.uploader_id)
     profile = db.scalar(select(StudentProfile).where(StudentProfile.user_id == vid.uploader_id))
+
+    if vid.external_url:
+        video_url, is_embed = _to_embed_url(vid.external_url)
+    elif vid.video_key:
+        video_url = create_presigned_download(vid.video_key)
+        is_embed = False
+    else:
+        video_url = ""
+        is_embed = False
+
     return SkillVideoOut(
         id=vid.id,
         uploader_id=vid.uploader_id,
@@ -29,7 +54,9 @@ def _serialize_video(db: Session, vid: SkillVideo) -> SkillVideoOut:
         skill_name=vid.skill_name,
         category=vid.category,
         video_key=vid.video_key,
-        video_url=create_presigned_download(vid.video_key),
+        external_url=vid.external_url,
+        video_url=video_url,
+        is_embed=is_embed,
         thumbnail_url=create_presigned_download(vid.thumbnail_key) if vid.thumbnail_key else None,
         status=vid.status,
         admin_remarks=vid.admin_remarks,
@@ -105,6 +132,14 @@ def upload_skill_video(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if not payload.external_url and not payload.video_key:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide a Google Drive video link or upload a video file",
+        )
+    if payload.external_url and not payload.external_url.strip().startswith(("https://", "http://")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid video URL")
+
     vid = SkillVideo(
         uploader_id=current_user.id,
         title=payload.title.strip(),
@@ -112,6 +147,7 @@ def upload_skill_video(
         skill_name=payload.skill_name.strip(),
         category=payload.category.strip(),
         video_key=payload.video_key,
+        external_url=payload.external_url.strip() if payload.external_url else None,
         thumbnail_key=payload.thumbnail_key,
         status=VideoStatus.PENDING,
     )

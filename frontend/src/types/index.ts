@@ -206,8 +206,10 @@ export interface SkillVideo {
   description?: string | null;
   skill_name: string;
   category: string;
-  video_key: string;
+  video_key?: string | null;
+  external_url?: string | null;
   video_url: string;
+  is_embed?: boolean;
   thumbnail_url?: string | null;
   status: VideoStatus;
   admin_remarks?: string | null;

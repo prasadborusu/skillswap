@@ -123,7 +123,8 @@ class SkillVideo(TimestampUUIDMixin, Base):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     skill_name: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     category: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    video_key: Mapped[str] = mapped_column(String(500), nullable=False)
+    video_key: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    external_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     thumbnail_key: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     status: Mapped[VideoStatus] = mapped_column(
         Enum(VideoStatus, name="video_status_enum"), nullable=False, default=VideoStatus.PENDING, index=True

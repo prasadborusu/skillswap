@@ -203,7 +203,16 @@ export default function AdminDashboardPage() {
                 videosQ.data?.map((v) => (
                   <Card key={v.id} className="grid gap-4 md:grid-cols-3 items-center">
                     <div className="aspect-video overflow-hidden rounded-lg bg-black">
-                      <video src={v.video_url} controls className="h-full w-full" />
+                      {v.is_embed ? (
+                        <iframe
+                          src={v.video_url}
+                          className="h-full w-full border-0"
+                          allow="autoplay; encrypted-media; fullscreen"
+                          allowFullScreen
+                        />
+                      ) : (
+                        <video src={v.video_url} controls className="h-full w-full" />
+                      )}
                     </div>
                     <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div>

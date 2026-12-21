@@ -88,7 +88,8 @@ class SkillVideoCreate(BaseModel):
     description: Optional[str] = Field(default=None, max_length=3000)
     skill_name: str = Field(min_length=2, max_length=120)
     category: str = Field(default="Programming", min_length=2, max_length=100)
-    video_key: str = Field(min_length=5, max_length=500)
+    video_key: Optional[str] = Field(default=None, max_length=500)
+    external_url: Optional[str] = Field(default=None, max_length=500)
     thumbnail_key: Optional[str] = Field(default=None, max_length=500)
 
 
@@ -105,8 +106,10 @@ class SkillVideoOut(BaseModel):
     description: Optional[str] = None
     skill_name: str
     category: str
-    video_key: str
+    video_key: Optional[str] = None
+    external_url: Optional[str] = None
     video_url: str
+    is_embed: bool = False
     thumbnail_url: Optional[str] = None
     status: VideoStatus
     admin_remarks: Optional[str] = None

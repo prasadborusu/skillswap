@@ -37,7 +37,7 @@ function SkillVideosContent() {
   const [skillName, setSkillName] = useState("");
   const [vidCat, setVidCat] = useState("Programming");
   const [description, setDescription] = useState("");
-  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [driveUrl, setDriveUrl] = useState("");
   const [thumbFile, setThumbFile] = useState<File | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -69,8 +69,7 @@ function SkillVideosContent() {
 
   const uploadMutation = useMutation({
     mutationFn: async () => {
-      if (!videoFile) throw new Error("Please select a video file (.mp4, .webm, or .mov)");
-      const vidUp = await uploadFileWithPresign("videos", videoFile);
+      if (!driveUrl.trim()) throw new Error("Please paste a Google Drive video link");
       let thumbKey: string | undefined;
       if (thumbFile) {
         const thUp = await uploadFileWithPresign("resources", thumbFile);
@@ -83,18 +82,18 @@ function SkillVideosContent() {
           skill_name: skillName,
           category: vidCat,
           description,
-          video_key: vidUp.object_key,
+          external_url: driveUrl.trim(),
           thumbnail_key: thumbKey,
         }),
       });
     },
     onSuccess: () => {
-      setFeedback("Video uploaded! It will appear in Skill Exchange once approved by an Admin.");
+      setFeedback("Video submitted! It will appear in Skill Exchange once approved by an Admin.");
       setShowUpload(false);
       setTitle("");
       setSkillName("");
       setDescription("");
-      setVideoFile(null);
+      setDriveUrl("");
       setThumbFile(null);
       setSelectedChip("My Uploads");
       queryClient.invalidateQueries({ queryKey: ["my-skill-videos"] });
@@ -139,14 +138,24 @@ function SkillVideosContent() {
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2 space-y-3">
             <div className="aspect-video w-full overflow-hidden rounded-2xl bg-black shadow-sm">
-              <video
-                key={activeVideo.id}
-                src={activeVideo.video_url}
-                controls
-                autoPlay
-                playsInline
-                className="h-full w-full"
-              />
+              {activeVideo.is_embed ? (
+                <iframe
+                  key={activeVideo.id}
+                  src={activeVideo.video_url}
+                  className="h-full w-full border-0"
+                  allow="autoplay; encrypted-media; fullscreen"
+                  allowFullScreen
+                />
+              ) : (
+                <video
+                  key={activeVideo.id}
+                  src={activeVideo.video_url}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="h-full w-full"
+                />
+              )}
             </div>
             <h1 className="text-lg sm:text-xl font-bold text-slate-900">{activeVideo.title}</h1>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -318,13 +327,15 @@ function SkillVideosContent() {
               />
             </div>
             <div className="space-y-1">
-              <label className="block text-sm font-medium text-slate-700">Video File (.mp4, .webm, .mov, max 30MB)</label>
-              <input
-                type="file"
-                accept="video/mp4,video/webm,video/quicktime"
-                onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
-                className="text-xs text-slate-600"
+              <Input
+                label="Google Drive Video Link"
+                placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+                value={driveUrl}
+                onChange={(e) => setDriveUrl(e.target.value)}
               />
+              <p className="text-[11px] text-slate-500">
+                Set your Google Drive file sharing to <strong>Anyone with the link can view</strong> so classmates can play it.
+              </p>
             </div>
             <div className="space-y-1">
               <label className="block text-sm font-medium text-slate-700">Thumbnail Image (optional, .jpg/.png)</label>
@@ -338,11 +349,11 @@ function SkillVideosContent() {
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setShowUpload(false)}>Cancel</Button>
               <Button
-                disabled={!title || !skillName || !videoFile || uploadMutation.isPending}
+                disabled={!title || !skillName || !driveUrl.trim() || uploadMutation.isPending}
                 onClick={() => uploadMutation.mutate()}
               >
                 <Upload className="h-4 w-4" />
-                {uploadMutation.isPending ? "Uploading to S3..." : "Submit for Approval"}
+                {uploadMutation.isPending ? "Submitting..." : "Submit for Approval"}
               </Button>
             </div>
           </Card>

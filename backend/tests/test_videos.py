@@ -52,3 +52,18 @@ def test_skill_video_upload_and_admin_moderation(client, db_session):
     feed_after = client.get("/api/v1/videos", headers=s2_h).json()["items"]
     assert len(feed_after) == 1
     assert feed_after[0]["title"] == "Java Streams in 5 Minutes"
+
+    # Google Drive link video submission + embed URL conversion
+    drive_vid = client.post(
+        "/api/v1/videos",
+        json={
+            "title": "Python FastAPI Crash Course",
+            "skill_name": "FastAPI",
+            "category": "Programming",
+            "external_url": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing",
+        },
+        headers=s1_h,
+    )
+    assert drive_vid.status_code == 201
+    assert drive_vid.json()["is_embed"] is True
+    assert drive_vid.json()["video_url"] == "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview"
