@@ -1,0 +1,283 @@
+import uuid
+import boto3
+from botocore import UNSIGNED
+from botocore.config import Config
+from botocore.exceptions import ClientError
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.core.security import (
+    create_local_token,
+    decode_token,
+    save_local_credential,
+    verify_local_credential,
+)
+from app.models.user import StudentProfile, User, UserRole, UserStatus
+from app.schemas.auth import (
+    ConfirmSignUpRequest,
+    LoginRequest,
+    RefreshRequest,
+    RegisterRequest,
+    RegisterResponse,
+    ResendCodeRequest,
+    TokenResponse,
+)
+from app.schemas.common import MessageResponse
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+settings = get_settings()
+
+
+def _cognito_client():
+    # Public Cognito User Pool Auth APIs (sign_up, confirm_sign_up, initiate_auth)
+    # do not require IAM credentials; UNSIGNED avoids failing on expired local AWS_PROFILE.
+    return boto3.client(
+        "cognito-idp",
+        region_name=settings.AWS_REGION,
+        config=Config(signature_version=UNSIGNED),
+    )
+
+
+@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    if payload.role != UserRole.STUDENT:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public registration is restricted to STUDENT accounts",
+        )
+
+    email = payload.email.lower()
+    if not email.endswith("@mbu.asia"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Student accounts must use an @mbu.asia email address",
+        )
+    existing = db.scalar(select(User).where(User.email == email))
+    if existing:
+        if settings.AUTH_MODE == "cognito" and existing.cognito_sub.startswith("local-"):
+            # Upgrade pre-Cognito local dev account cleanly
+            db.delete(existing)
+            db.flush()
+        else:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered")
+
+    if settings.AUTH_MODE == "cognito":
+        client = _cognito_client()
+        try:
+            resp = client.sign_up(
+                ClientId=settings.COGNITO_APP_CLIENT_ID,
+                Username=email,
+                Password=payload.password,
+                UserAttributes=[
+                    {"Name": "email", "Value": email},
+                    {"Name": "name", "Value": payload.full_name.strip()},
+                    {"Name": "custom:role", "Value": UserRole.STUDENT.value},
+                ],
+            )
+        except ClientError as exc:
+            code = exc.response["Error"].get("Code", "")
+            msg = exc.response["Error"].get("Message", "Cognito sign-up failed")
+            if code == "UsernameExistsException":
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered in Cognito") from exc
+            if code in ("InvalidPasswordException", "InvalidParameterException"):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=msg) from exc
+
+        cognito_sub = resp["UserSub"]
+        user = User(
+            cognito_sub=cognito_sub,
+            email=email,
+            full_name=payload.full_name.strip(),
+            role=UserRole.STUDENT,
+            status=UserStatus.ACTIVE,
+        )
+        db.add(user)
+        db.flush()
+        db.add(
+            StudentProfile(
+                user_id=user.id,
+                department=payload.department,
+                year_of_study=payload.year_of_study,
+            )
+        )
+        db.commit()
+        return RegisterResponse(
+            requires_confirmation=True,
+            message="Verification code sent to your email. Please confirm your account.",
+            role=UserRole.STUDENT,
+        )
+
+    # Local dev mode
+    cognito_sub = f"local-{uuid.uuid4()}"
+    user = User(
+        cognito_sub=cognito_sub,
+        email=email,
+        full_name=payload.full_name.strip(),
+        role=UserRole.STUDENT,
+        status=UserStatus.ACTIVE,
+    )
+    db.add(user)
+    db.flush()
+    db.add(
+        StudentProfile(
+            user_id=user.id,
+            department=payload.department,
+            year_of_study=payload.year_of_study,
+        )
+    )
+    save_local_credential(user.email, payload.password)
+    db.commit()
+
+    return RegisterResponse(
+        requires_confirmation=False,
+        message="Account created",
+        access_token=create_local_token(cognito_sub, user.role.value, user.email, "access"),
+        refresh_token=create_local_token(cognito_sub, user.role.value, user.email, "refresh"),
+        role=user.role,
+    )
+
+
+@router.post("/confirm", response_model=MessageResponse)
+def confirm_signup(payload: ConfirmSignUpRequest):
+    if settings.AUTH_MODE != "cognito":
+        return MessageResponse(message="Account confirmed")
+    client = _cognito_client()
+    try:
+        client.confirm_sign_up(
+            ClientId=settings.COGNITO_APP_CLIENT_ID,
+            Username=payload.email.lower(),
+            ConfirmationCode=payload.code.strip(),
+        )
+    except ClientError as exc:
+        msg = exc.response["Error"].get("Message", "Invalid verification code")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
+    return MessageResponse(message="Email verified successfully! You can now sign in.")
+
+
+@router.post("/resend-code", response_model=MessageResponse)
+def resend_confirmation_code(payload: ResendCodeRequest):
+    if settings.AUTH_MODE != "cognito":
+        return MessageResponse(message="Verification code not required in local mode")
+    client = _cognito_client()
+    try:
+        client.resend_confirmation_code(
+            ClientId=settings.COGNITO_APP_CLIENT_ID,
+            Username=payload.email.lower(),
+        )
+    except ClientError as exc:
+        msg = exc.response["Error"].get("Message", "Failed to resend code")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
+    return MessageResponse(message="Verification code resent to your email.")
+
+
+@router.post("/login", response_model=TokenResponse)
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    email = payload.email.lower()
+
+    if settings.AUTH_MODE == "cognito":
+        client = _cognito_client()
+        try:
+            auth_resp = client.initiate_auth(
+                ClientId=settings.COGNITO_APP_CLIENT_ID,
+                AuthFlow="USER_PASSWORD_AUTH",
+                AuthParameters={"USERNAME": email, "PASSWORD": payload.password},
+            )
+        except ClientError as exc:
+            code = exc.response["Error"].get("Code", "")
+            msg = exc.response["Error"].get("Message", "Authentication failed")
+            if code == "UserNotConfirmedException":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="EMAIL_NOT_VERIFIED",
+                ) from exc
+            if code in ("NotAuthorizedException", "UserNotFoundException"):
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password") from exc
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
+
+        result = auth_resp.get("AuthenticationResult", {})
+        id_token = result.get("IdToken")
+        refresh_tok = result.get("RefreshToken", "")
+        if not id_token:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Cognito did not return an ID token")
+
+        claims = decode_token(id_token)
+        sub = claims["sub"]
+        user = db.scalar(select(User).where(User.cognito_sub == sub))
+        if not user:
+            # Sync user created directly in Cognito
+            raw_role = claims.get("custom:role", "STUDENT")
+            role = UserRole(raw_role) if raw_role in UserRole.__members__ else UserRole.STUDENT
+            user = User(
+                cognito_sub=sub,
+                email=email,
+                full_name=claims.get("name", email.split("@")[0]),
+                role=role,
+                status=UserStatus.ACTIVE,
+            )
+            db.add(user)
+            db.flush()
+            if role == UserRole.STUDENT:
+                db.add(StudentProfile(user_id=user.id))
+            db.commit()
+            db.refresh(user)
+
+        if user.status != UserStatus.ACTIVE or user.deleted_at is not None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is suspended or deleted")
+
+        return TokenResponse(access_token=id_token, refresh_token=refresh_tok, role=user.role)
+
+    # Local dev mode
+    user = db.scalar(select(User).where(User.email == email))
+    if not user or not verify_local_credential(email, payload.password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+    if user.status != UserStatus.ACTIVE or user.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is suspended or deleted")
+
+    return TokenResponse(
+        access_token=create_local_token(user.cognito_sub, user.role.value, user.email, "access"),
+        refresh_token=create_local_token(user.cognito_sub, user.role.value, user.email, "refresh"),
+        role=user.role,
+    )
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)):
+    if settings.AUTH_MODE == "cognito":
+        client = _cognito_client()
+        try:
+            auth_resp = client.initiate_auth(
+                ClientId=settings.COGNITO_APP_CLIENT_ID,
+                AuthFlow="REFRESH_TOKEN_AUTH",
+                AuthParameters={"REFRESH_TOKEN": payload.refresh_token},
+            )
+        except ClientError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token") from exc
+        result = auth_resp.get("AuthenticationResult", {})
+        id_token = result.get("IdToken")
+        if not id_token:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token refresh failed")
+        claims = decode_token(id_token)
+        user = db.scalar(select(User).where(User.cognito_sub == claims["sub"]))
+        if not user or user.status != UserStatus.ACTIVE or user.deleted_at is not None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User unavailable")
+        return TokenResponse(
+            access_token=id_token,
+            refresh_token=payload.refresh_token,
+            role=user.role,
+        )
+
+    claims = decode_token(payload.refresh_token)
+    if claims.get("token_type") != "refresh":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
+    sub = claims.get("sub")
+    user = db.scalar(select(User).where(User.cognito_sub == sub))
+    if not user or user.status != UserStatus.ACTIVE or user.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User unavailable")
+
+    return TokenResponse(
+        access_token=create_local_token(user.cognito_sub, user.role.value, user.email, "access"),
+        refresh_token=create_local_token(user.cognito_sub, user.role.value, user.email, "refresh"),
+        role=user.role,
+    )

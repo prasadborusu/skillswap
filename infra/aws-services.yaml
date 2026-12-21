@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SkillSwap S3 Assets Bucket, SES Email Identity, and RDS PostgreSQL
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+  AllowedDbCidr:
+    Type: String
+    Description: CIDR allowed to connect to PostgreSQL on port 5432 (e.g. x.x.x.x/32)
+  SesSenderEmail:
+    Type: String
+    Default: prasadborusu0@gmail.com
+
+Resources:
+  SkillSwapAssetsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub skillswap-assets-${EnvironmentName}-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ['*']
+            AllowedMethods: [GET, PUT, HEAD]
+            AllowedOrigins:
+              - http://localhost:3000
+              - http://localhost:3001
+              - http://127.0.0.1:3000
+            MaxAge: 3000
+
+  SkillSwapSesIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref SesSenderEmail
+
+  SkillSwapDbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Subnet group for SkillSwap RDS PostgreSQL
+      SubnetIds: !Ref SubnetIds
+
+  SkillSwapDbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow PostgreSQL access from developer IP
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: !Ref AllowedDbCidr
+
+  SkillSwapDatabase:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: !Sub skillswap-pg-${EnvironmentName}
+      Engine: postgres
+      EngineVersion: '16.16'
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: 20
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: skillswap
+      MasterUsername: skillswap
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref SkillSwapDbSubnetGroup
+      VPCSecurityGroups:
+        - !Ref SkillSwapDbSecurityGroup
+      PubliclyAccessible: true
+      BackupRetentionPeriod: 7
+      DeletionProtection: false
+
+  SkillSwapMonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub skillswap-free-tier-guard-${EnvironmentName}
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 10
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref SesSenderEmail
+
+Outputs:
+  AssetsBucketName:
+    Value: !Ref SkillSwapAssetsBucket
+  SesSenderEmail:
+    Value: !Ref SesSenderEmail
+  DbEndpoint:
+    Value: !GetAtt SkillSwapDatabase.Endpoint.Address
+  DbPort:
+    Value: !GetAtt SkillSwapDatabase.Endpoint.Port
+  DbSecretArn:
+    Value: !GetAtt SkillSwapDatabase.MasterUserSecret.SecretArn

@@ -1,0 +1,80 @@
+from app.models.user import UserRole
+from tests.conftest import create_test_user
+
+
+def test_unauthenticated_access_blocked(client):
+    assert client.get("/api/v1/users/me").status_code == 401
+    assert client.get("/api/v1/hubs").status_code == 401
+    assert client.get("/api/v1/admin/dashboard").status_code == 401
+
+
+def test_student_cannot_access_admin_apis(client, db_session):
+    _, student_headers = create_test_user(db_session, "s1@edu.test", "Student One", UserRole.STUDENT)
+    assert client.get("/api/v1/admin/dashboard", headers=student_headers).status_code == 403
+    assert client.get("/api/v1/admin/students", headers=student_headers).status_code == 403
+    assert client.post(
+        "/api/v1/admin/hubs",
+        json={"name": "Rogue Hub", "description": "Should fail", "category": "Tech"},
+        headers=student_headers,
+    ).status_code == 403
+
+
+def test_register_login_refresh_and_privacy_controls(client):
+    # Cannot self-register as ADMIN
+    bad_reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "evil@skillswap.edu",
+            "password": "Password123!",
+            "full_name": "Evil User",
+            "role": "ADMIN",
+        },
+    )
+    assert bad_reg.status_code == 403
+
+    # Student without @mbu.asia is rejected
+    non_mbu = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "outsider@gmail.com",
+            "password": "Password123!",
+            "full_name": "Outsider",
+        },
+    )
+    assert non_mbu.status_code == 400
+
+    # Valid student registration (@mbu.asia)
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "newstudent@mbu.asia",
+            "password": "Password123!",
+            "full_name": "New Student",
+            "department": "Data Science",
+            "year_of_study": 2,
+        },
+    )
+    assert reg.status_code == 201
+    tokens = reg.json()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    me = client.get("/api/v1/users/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == "newstudent@mbu.asia"
+
+    # Login & refresh
+    login = client.post(
+        "/api/v1/auth/login", json={"email": "newstudent@mbu.asia", "password": "Password123!"}
+    )
+    assert login.status_code == 200
+    refreshed = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": login.json()["refresh_token"]}
+    )
+    assert refreshed.status_code == 200
+
+    # Export & delete account
+    export_resp = client.get("/api/v1/users/me/export", headers=headers)
+    assert export_resp.status_code == 200
+    del_resp = client.delete("/api/v1/users/me", headers=headers)
+    assert del_resp.status_code == 200
+    assert client.get("/api/v1/users/me", headers=headers).status_code == 403

@@ -1,0 +1,146 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: SkillSwap Full-Stack Serverless Backend, Cognito, S3, Monitoring & Budget
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+  DatabaseUrlSecretArn:
+    Type: String
+    Description: ARN of AWS Secrets Manager secret containing RDS PostgreSQL URL
+  AllowedOrigins:
+    Type: String
+    Default: https://app.skillswap.edu
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Runtime: python3.12
+
+Resources:
+  SkillSwapUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub skillswap-users-${EnvironmentName}
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+      Schema:
+        - Name: role
+          AttributeDataType: String
+          Mutable: true
+
+  SkillSwapUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub skillswap-web-${EnvironmentName}
+      UserPoolId: !Ref SkillSwapUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  SkillSwapAssetsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub skillswap-assets-${EnvironmentName}-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ['*']
+            AllowedMethods: [GET, PUT]
+            AllowedOrigins: [!Ref AllowedOrigins]
+            MaxAge: 3000
+
+  SkillSwapHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref EnvironmentName
+      CorsConfiguration:
+        AllowOrigins: [!Ref AllowedOrigins]
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+        AllowHeaders: [Authorization, Content-Type]
+
+  SkillSwapApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub skillswap-api-${EnvironmentName}
+      CodeUri: ../backend/
+      Handler: app.main.handler
+      Environment:
+        Variables:
+          APP_ENV: !Ref EnvironmentName
+          AUTH_MODE: cognito
+          STORAGE_MODE: s3
+          EMAIL_MODE: ses
+          COGNITO_USER_POOL_ID: !Ref SkillSwapUserPool
+          COGNITO_APP_CLIENT_ID: !Ref SkillSwapUserPoolClient
+          S3_BUCKET_NAME: !Ref SkillSwapAssetsBucket
+          CORS_ORIGINS: !Ref AllowedOrigins
+          DATABASE_URL: !Sub "{{resolve:secretsmanager:${DatabaseUrlSecretArn}:SecretString:DATABASE_URL}}"
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref SkillSwapAssetsBucket
+        - Statement:
+            - Effect: Allow
+              Action: [ses:SendEmail, ses:SendRawEmail]
+              Resource: '*'
+      Events:
+        ProxyApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SkillSwapHttpApi
+            Path: /{proxy+}
+            Method: ANY
+
+  ApiErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub skillswap-api-errors-${EnvironmentName}
+      MetricName: Errors
+      Namespace: AWS/Lambda
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref SkillSwapApiFunction
+
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub skillswap-monthly-budget-${EnvironmentName}
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: 50
+          Unit: USD
+
+Outputs:
+  ApiUrl:
+    Value: !Sub "https://${SkillSwapHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${EnvironmentName}"
+  UserPoolId:
+    Value: !Ref SkillSwapUserPool
+  UserPoolClientId:
+    Value: !Ref SkillSwapUserPoolClient
+  AssetsBucket:
+    Value: !Ref SkillSwapAssetsBucket

@@ -1,0 +1,11 @@
+.env
+.local_auth_credentials.json
+backend/.venv/
+backend/__pycache__/
+backend/.pytest_cache/
+backend/uploads/
+frontend/node_modules/
+frontend/.next/
+frontend/tsconfig.tsbuildinfo
+.aws-sam/
+*.db
