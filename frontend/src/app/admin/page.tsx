@@ -154,6 +154,15 @@ export default function AdminDashboardPage() {
     },
   });
 
+  const deleteEventMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/admin/events/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setFeedback("Campus Event deleted.");
+      queryClient.invalidateQueries({ queryKey: ["admin-events"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
+    },
+  });
+
   return (
     <AppShell>
       <RoleGuard allowedRoles={["ADMIN"]}>
@@ -329,7 +338,19 @@ export default function AdminDashboardPage() {
                       <p className="font-medium text-[#0f294a]">{ev.title}</p>
                       <p className="text-xs text-slate-500">{ev.event_date} · {ev.venue}</p>
                     </div>
-                    <Badge variant={ev.status === "PUBLISHED" ? "green" : "default"}>{ev.status}</Badge>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Badge variant={ev.status === "PUBLISHED" ? "green" : "default"}>{ev.status}</Badge>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => {
+                          if (confirm(`Delete "${ev.title}"?`)) deleteEventMutation.mutate(ev.id);
+                        }}
+                        disabled={deleteEventMutation.isPending}
+                      >
+                        Delete
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </Card>

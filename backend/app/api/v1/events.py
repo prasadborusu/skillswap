@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
@@ -181,6 +181,28 @@ def admin_create_event(
     return _serialize_event(db, ev, current_user.id)
 
 
+@router.delete("/admin/events/{event_id}", response_model=MessageResponse)
+def admin_delete_event(
+    event_id: uuid.UUID,
+    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+):
+    ev = db.get(Event, event_id)
+    if not ev or ev.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+    ev.deleted_at = datetime.now(timezone.utc)
+    record_audit_log(
+        db,
+        actor_id=current_user.id,
+        action="DELETE_EVENT",
+        entity_type="event",
+        entity_id=str(ev.id),
+        details={"title": ev.title},
+    )
+    db.commit()
+    return MessageResponse(message="Event deleted")
+
+
 @router.patch("/admin/events/{event_id}", response_model=EventOut)
 def admin_update_event(
     event_id: uuid.UUID,
@@ -203,3 +225,25 @@ def admin_update_event(
     db.commit()
     db.refresh(ev)
     return _serialize_event(db, ev, current_user.id)
+
+
+@router.delete("/admin/events/{event_id}", response_model=MessageResponse)
+def admin_delete_event(
+    event_id: uuid.UUID,
+    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+):
+    ev = db.get(Event, event_id)
+    if not ev or ev.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+    ev.deleted_at = datetime.now(timezone.utc)
+    record_audit_log(
+        db,
+        actor_id=current_user.id,
+        action="DELETE_EVENT",
+        entity_type="event",
+        entity_id=str(ev.id),
+        details={"title": ev.title},
+    )
+    db.commit()
+    return MessageResponse(message="Event deleted")
