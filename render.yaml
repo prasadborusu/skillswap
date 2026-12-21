@@ -1,0 +1,43 @@
+services:
+  - type: web
+    name: skillswap-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: AUTH_MODE
+        value: cognito
+      - key: AWS_REGION
+        value: ap-south-1
+      - key: COGNITO_USER_POOL_ID
+        value: ap-south-1_UmvDwpvHk
+      - key: COGNITO_APP_CLIENT_ID
+        value: 4apkbr6eavpu6bj9jacm7lcofj
+      - key: STORAGE_MODE
+        value: s3
+      - key: S3_BUCKET_NAME
+        value: skillswap-assets-dev-565393035838
+      - key: EMAIL_MODE
+        value: ses
+      - key: SES_SENDER_EMAIL
+        value: prasadborusu0@gmail.com
+      - key: DB_HOST
+        value: skillswap-pg-dev.c9yyc4mum9h6.ap-south-1.rds.amazonaws.com
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_NAME
+        value: skillswap
+      - key: DB_SECRET_ARN
+        value: arn:aws:secretsmanager:ap-south-1:565393035838:secret:rds!db-c61e766f-4866-4cd0-8717-1c90db229f54-VN37CJ
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

@@ -1,0 +1,122 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SkillSwap API Gateway HTTP API + AWS Lambda Backend
+
+Parameters:
+  DeploymentBucket:
+    Type: String
+  DeploymentKey:
+    Type: String
+  DbSecretArn:
+    Type: String
+  DbHost:
+    Type: String
+  CognitoUserPoolId:
+    Type: String
+  CognitoAppClientId:
+    Type: String
+  SesSenderEmail:
+    Type: String
+  CorsOrigins:
+    Type: String
+    Default: http://localhost:3000
+
+Resources:
+  SkillSwapLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: SkillSwapBackendPermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject]
+                Resource: !Sub "arn:aws:s3:::${DeploymentBucket}/*"
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref DbSecretArn
+              - Effect: Allow
+                Action: [ses:SendEmail, ses:SendRawEmail]
+                Resource: '*'
+
+  SkillSwapApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: skillswap-api-dev
+      Runtime: python3.12
+      Handler: app.main.handler
+      Role: !GetAtt SkillSwapLambdaRole.Arn
+      MemorySize: 512
+      Timeout: 30
+      Code:
+        S3Bucket: !Ref DeploymentBucket
+        S3Key: !Ref DeploymentKey
+      Environment:
+        Variables:
+          APP_ENV: production
+          DEBUG: 'false'
+          AUTH_MODE: cognito
+          COGNITO_USER_POOL_ID: !Ref CognitoUserPoolId
+          COGNITO_APP_CLIENT_ID: !Ref CognitoAppClientId
+          STORAGE_MODE: s3
+          S3_BUCKET_NAME: !Ref DeploymentBucket
+          EMAIL_MODE: ses
+          SES_SENDER_EMAIL: !Ref SesSenderEmail
+          DB_SECRET_ARN: !Ref DbSecretArn
+          DB_HOST: !Ref DbHost
+          DB_PORT: '5432'
+          DB_NAME: skillswap
+          CORS_ORIGINS: !Ref CorsOrigins
+
+  SkillSwapHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: skillswap-http-api-dev
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+        AllowHeaders: [Authorization, Content-Type]
+
+  SkillSwapIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref SkillSwapHttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt SkillSwapApiFunction.Arn
+      PayloadFormatVersion: '2.0'
+
+  SkillSwapRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref SkillSwapHttpApi
+      RouteKey: ANY /{proxy+}
+      Target: !Sub "integrations/${SkillSwapIntegration}"
+
+  SkillSwapStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref SkillSwapHttpApi
+      StageName: $default
+      AutoDeploy: true
+
+  SkillSwapLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref SkillSwapApiFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${SkillSwapHttpApi}/*/*"
+
+Outputs:
+  ApiEndpoint:
+    Value: !GetAtt SkillSwapHttpApi.ApiEndpoint
