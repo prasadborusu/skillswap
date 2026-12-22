@@ -102,6 +102,8 @@ export default function TestsPage() {
   const [violations, setViolations] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(true);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
+  const [currentQIdx, setCurrentQIdx] = useState(0);
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<SubmissionItem | null>(null);
   const examSubmittedRef = useRef(false);
 
@@ -166,6 +168,8 @@ export default function TestsPage() {
       setActivePassKey(passKeyInput.trim());
       setAnswers({});
       setViolations(0);
+      setCurrentQIdx(0);
+      setShowSubmitConfirm(false);
       setWarningMsg(null);
       setSecondsLeft(exam.duration_minutes * 60);
       setSelectedTest(null);
@@ -308,24 +312,44 @@ export default function TestsPage() {
 
   // Fullscreen Lockdown Exam Screen
   if (activeExam) {
+    const totalQs = activeExam.questions.length;
+    const currentQ = activeExam.questions[currentQIdx] || activeExam.questions[0];
+    const answeredCount = activeExam.questions.filter((q) => Boolean(answers[q.id])).length;
+    const unansweredCount = totalQs - answeredCount;
+    const watermarkText = user?.email || "skillswap@mbu.asia";
+
     return (
       <div
-        className="fixed inset-0 z-[100] bg-slate-50 text-slate-900 overflow-y-auto select-none"
+        className="fixed inset-0 z-[100] bg-slate-50 text-slate-900 overflow-y-auto select-none flex flex-col"
         onContextMenu={(e) => e.preventDefault()}
         onCopy={(e) => e.preventDefault()}
         onPaste={(e) => e.preventDefault()}
         onCut={(e) => e.preventDefault()}
       >
+        {/* Subtle Diagonal Email Watermark Pattern */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none select-none fixed inset-0 z-10 overflow-hidden opacity-[0.06]"
+        >
+          <div className="grid grid-cols-3 gap-16 -rotate-12 scale-125 py-10">
+            {Array.from({ length: 24 }).map((_, i) => (
+              <div key={i} className="text-sm font-semibold tracking-wide text-[#0f294a] whitespace-nowrap text-center">
+                {watermarkText}
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* Top Lockdown Bar */}
         <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 bg-[#0f294a] text-white px-4 sm:px-8 py-3 shadow-md">
           <div className="flex items-center gap-2.5">
             <Lock className="h-5 w-5 text-amber-400" />
             <div>
               <p className="font-bold text-sm sm:text-base">{activeExam.title}</p>
-              <p className="text-[11px] text-blue-200">Secure Lockdown Mode Active</p>
+              <p className="text-[11px] text-blue-200">{watermarkText} · Secure Lockdown Active</p>
             </div>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
             <span className="rounded-full bg-red-500/20 border border-red-400/50 px-3 py-1 text-xs font-semibold text-red-200">
               Warnings: {violations}
             </span>
@@ -333,7 +357,12 @@ export default function TestsPage() {
               <Clock className="h-4 w-4 text-amber-300" />
               {formatTimer(secondsLeft)}
             </span>
-            <Button size="sm" variant="amber" onClick={handleFinishExam} disabled={submitExamMutation.isPending}>
+            <Button
+              size="sm"
+              variant="amber"
+              onClick={() => setShowSubmitConfirm(true)}
+              disabled={submitExamMutation.isPending}
+            >
               {submitExamMutation.isPending ? "Submitting..." : "Submit Test"}
             </Button>
           </div>
@@ -356,53 +385,164 @@ export default function TestsPage() {
           </div>
         )}
 
+        {/* Submit Confirmation Modal */}
+        {showSubmitConfirm && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+            <Card className="w-full max-w-md space-y-4 shadow-xl">
+              <CardTitle className="text-lg">Confirm Test Submission</CardTitle>
+              <p className="text-sm text-slate-600">
+                Are you sure you want to finish and submit <strong>{activeExam.title}</strong>? You cannot change your answers after submitting.
+              </p>
+              <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3 text-center text-xs">
+                <div>
+                  <p className="text-slate-500">Answered</p>
+                  <p className="text-base font-bold text-emerald-700">{answeredCount}/{totalQs}</p>
+                </div>
+                <div>
+                  <p className="text-slate-500">Unanswered</p>
+                  <p className={`text-base font-bold ${unansweredCount > 0 ? "text-amber-600" : "text-slate-700"}`}>
+                    {unansweredCount}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-slate-500">Warnings</p>
+                  <p className="text-base font-bold text-red-600">{violations}</p>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <Button variant="outline" onClick={() => setShowSubmitConfirm(false)}>
+                  Review Questions
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setShowSubmitConfirm(false);
+                    handleFinishExam();
+                  }}
+                  disabled={submitExamMutation.isPending}
+                >
+                  Confirm &amp; Submit
+                </Button>
+              </div>
+            </Card>
+          </div>
+        )}
+
         {/* Warning Banner inside Fullscreen */}
         {isFullscreen && warningMsg && (
-          <div className="mx-auto max-w-3xl mt-4 px-4">
+          <div className="relative z-20 mx-auto w-full max-w-6xl mt-4 px-4 sm:px-8">
             <div className="flex items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">
               <span className="flex items-center gap-2 font-medium">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
                 {warningMsg}
               </span>
-              <button onClick={() => setWarningMsg(null)} className="text-xs underline">
+              <button onClick={() => setWarningMsg(null)} className="text-xs underline cursor-pointer">
                 Dismiss
               </button>
             </div>
           </div>
         )}
 
-        {/* Exam Questions */}
-        <div className="mx-auto max-w-3xl space-y-5 p-4 sm:p-8">
-          {activeExam.questions.map((q, idx) => (
-            <Card key={q.id} className="space-y-3">
-              <p className="font-semibold text-slate-900">
-                {idx + 1}. {q.question_text}
-              </p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {(["A", "B", "C", "D"] as const).map((opt) => {
-                  const text = q[`option_${opt.toLowerCase()}` as "option_a" | "option_b" | "option_c" | "option_d"];
-                  const selected = answers[q.id] === opt;
-                  return (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: opt }))}
-                      className={`flex items-center gap-2.5 rounded-xl border p-3 text-left text-sm transition-colors cursor-pointer ${
-                        selected
-                          ? "border-[#0f294a] bg-blue-50 font-semibold text-[#0f294a]"
-                          : "border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-xs">
-                        {opt}
-                      </span>
-                      <span>{text}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </Card>
-          ))}
+        {/* Split-Screen Exam Body: Question on Left, Options on Right */}
+        <div className="relative z-20 flex-1 mx-auto w-full max-w-6xl p-4 sm:p-8 flex flex-col justify-between gap-6">
+          {/* Question Number Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {activeExam.questions.map((q, idx) => {
+              const isCurrent = idx === currentQIdx;
+              const isAnswered = Boolean(answers[q.id]);
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => setCurrentQIdx(idx)}
+                  className={`h-8 min-w-8 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
+                    isCurrent
+                      ? "bg-[#0f294a] text-white border-[#0f294a]"
+                      : isAnswered
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-300"
+                      : "bg-white text-slate-600 border-slate-300 hover:bg-slate-100"
+                  }`}
+                >
+                  {idx + 1}
+                </button>
+              );
+            })}
+          </div>
+
+          {currentQ && (
+            <div className="grid gap-6 lg:grid-cols-12 items-start flex-1">
+              {/* Left Side: Question */}
+              <Card className="lg:col-span-6 h-full flex flex-col justify-between p-6">
+                <div className="space-y-3">
+                  <span className="inline-block rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-semibold text-[#0f294a]">
+                    Question {currentQIdx + 1} of {totalQs}
+                  </span>
+                  <h2 className="text-lg sm:text-xl font-semibold text-slate-900 leading-relaxed">
+                    {currentQ.question_text}
+                  </h2>
+                </div>
+                <p className="mt-6 text-xs text-slate-400">
+                  Select one option on the right. Your progress is saved automatically.
+                </p>
+              </Card>
+
+              {/* Right Side: Options */}
+              <Card className="lg:col-span-6 p-6 space-y-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+                  Choose Your Answer
+                </p>
+                <div className="space-y-3">
+                  {(["A", "B", "C", "D"] as const).map((opt) => {
+                    const text = currentQ[`option_${opt.toLowerCase()}` as "option_a" | "option_b" | "option_c" | "option_d"];
+                    const selected = answers[currentQ.id] === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setAnswers((prev) => ({ ...prev, [currentQ.id]: opt }))}
+                        className={`flex w-full items-center gap-3.5 rounded-xl border p-4 text-left text-sm transition-all cursor-pointer ${
+                          selected
+                            ? "border-[#0f294a] bg-blue-50 font-semibold text-[#0f294a] ring-2 ring-[#0f294a]/15"
+                            : "border-slate-200 bg-white hover:bg-slate-50"
+                        }`}
+                      >
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold ${
+                            selected ? "bg-[#0f294a] text-white border-[#0f294a]" : "border-slate-300 text-slate-600"
+                          }`}
+                        >
+                          {opt}
+                        </span>
+                        <span className="leading-snug">{text}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Card>
+            </div>
+          )}
+
+          {/* Bottom Prev / Next / Submit Controls */}
+          <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+            <Button
+              variant="outline"
+              disabled={currentQIdx === 0}
+              onClick={() => setCurrentQIdx((i) => Math.max(0, i - 1))}
+            >
+              Previous
+            </Button>
+            <div className="flex gap-2">
+              {currentQIdx < totalQs - 1 ? (
+                <Button onClick={() => setCurrentQIdx((i) => Math.min(totalQs - 1, i + 1))}>
+                  Next Question
+                </Button>
+              ) : (
+                <Button variant="amber" onClick={() => setShowSubmitConfirm(true)}>
+                  Review &amp; Submit Test
+                </Button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     );
