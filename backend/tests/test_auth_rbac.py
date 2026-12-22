@@ -139,4 +139,4 @@ def test_admin_can_remove_user(client, db_session):
     # Student no longer appears in active list and token is rejected
     students = client.get("/api/v1/admin/students", headers=admin_headers).json()
     assert all(item["id"] != str(student.id) for item in students["items"])
-    assert client.get("/api/v1/users/me", headers=student_headers).status_code == 403
+    assert client.get("/api/v1/users/me", headers=student_headers).status_code in (401, 403)

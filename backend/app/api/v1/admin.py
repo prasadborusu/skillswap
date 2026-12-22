@@ -133,6 +133,7 @@ def admin_delete_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     user.status = UserStatus.DELETED
     user.deleted_at = datetime.now(timezone.utc)
+    user.cognito_sub = f"deleted-{user.id}"
     user.full_name = "Deleted User"
     user.email = f"deleted-{user.id}@anonymized.local"
     record_audit_log(

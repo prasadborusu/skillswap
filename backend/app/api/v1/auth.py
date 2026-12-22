@@ -337,6 +337,10 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         claims = decode_token(id_token)
         sub = claims["sub"]
         user = db.scalar(select(User).where(User.cognito_sub == sub))
+        if user and user.deleted_at is not None:
+            user.cognito_sub = f"deleted-{user.id}"
+            db.flush()
+            user = None
         if not user:
             # Sync user created directly in Cognito
             raw_role = claims.get("custom:role", "STUDENT")
