@@ -108,13 +108,15 @@ export default function TestsPage() {
   const studentTestsQ = useQuery({
     queryKey: ["student-tests"],
     queryFn: () => apiFetch<TestSummary[]>("/tests"),
-    enabled: Boolean(user),
+    enabled: Boolean(user) && !activeExam,
+    staleTime: 60_000,
   });
 
   const manageTestsQ = useQuery({
     queryKey: ["manage-tests"],
     queryFn: () => apiFetch<ManagedTest[]>("/tests/manage"),
-    enabled: isStaff,
+    enabled: isStaff && !activeExam,
+    staleTime: 60_000,
   });
 
   const subsQ = useQuery({

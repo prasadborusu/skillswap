@@ -33,29 +33,39 @@ def list_active_tests(
         .where(Test.is_active.is_(True))
         .order_by(Test.created_at.desc())
     ).unique().all()
+    if not tests:
+        return []
 
-    out: list[TestSummaryStudentOut] = []
-    for t in tests:
-        creator = db.get(User, t.created_by)
-        sub = db.scalar(
+    test_ids = [t.id for t in tests]
+    creator_ids = list({t.created_by for t in tests})
+    creators = {
+        u.id: u.full_name
+        for u in db.scalars(select(User).where(User.id.in_(creator_ids))).all()
+    }
+    my_subs = {
+        s.test_id: s
+        for s in db.scalars(
             select(TestSubmission).where(
-                TestSubmission.test_id == t.id, TestSubmission.student_id == current_user.id
+                TestSubmission.test_id.in_(test_ids),
+                TestSubmission.student_id == current_user.id,
             )
+        ).all()
+    }
+
+    return [
+        TestSummaryStudentOut(
+            id=t.id,
+            title=t.title,
+            description=t.description,
+            creator_name=creators.get(t.created_by, "Instructor"),
+            duration_minutes=t.duration_minutes,
+            question_count=len(t.questions),
+            already_submitted=t.id in my_subs,
+            my_score=my_subs[t.id].score if t.id in my_subs else None,
+            created_at=t.created_at,
         )
-        out.append(
-            TestSummaryStudentOut(
-                id=t.id,
-                title=t.title,
-                description=t.description,
-                creator_name=creator.full_name if creator else "Instructor",
-                duration_minutes=t.duration_minutes,
-                question_count=len(t.questions),
-                already_submitted=sub is not None,
-                my_score=sub.score if sub else None,
-                created_at=t.created_at,
-            )
-        )
-    return out
+        for t in tests
+    ]
 
 
 @router.get("/manage", response_model=list[TestManageOut])
@@ -67,23 +77,31 @@ def manage_tests(
     if current_user.role != UserRole.ADMIN:
         stmt = stmt.where(Test.created_by == current_user.id)
     tests = db.scalars(stmt.order_by(Test.created_at.desc())).unique().all()
-    out: list[TestManageOut] = []
-    for t in tests:
-        sub_count = db.scalar(select(func.count(TestSubmission.id)).where(TestSubmission.test_id == t.id)) or 0
-        out.append(
-            TestManageOut(
-                id=t.id,
-                title=t.title,
-                description=t.description,
-                pass_key=t.pass_key,
-                duration_minutes=t.duration_minutes,
-                is_active=t.is_active,
-                question_count=len(t.questions),
-                submission_count=sub_count,
-                created_at=t.created_at,
-            )
+    if not tests:
+        return []
+
+    test_ids = [t.id for t in tests]
+    sub_counts = dict(
+        db.execute(
+            select(TestSubmission.test_id, func.count(TestSubmission.id))
+            .where(TestSubmission.test_id.in_(test_ids))
+            .group_by(TestSubmission.test_id)
+        ).all()
+    )
+    return [
+        TestManageOut(
+            id=t.id,
+            title=t.title,
+            description=t.description,
+            pass_key=t.pass_key,
+            duration_minutes=t.duration_minutes,
+            is_active=t.is_active,
+            question_count=len(t.questions),
+            submission_count=sub_counts.get(t.id, 0),
+            created_at=t.created_at,
         )
-    return out
+        for t in tests
+    ]
 
 
 @router.post("", response_model=TestManageOut, status_code=status.HTTP_201_CREATED)
