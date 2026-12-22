@@ -110,6 +110,11 @@ export default function LoginPage() {
                 error={errors.password?.message}
                 {...register("password")}
               />
+              <div className="flex justify-end">
+                <Link href="/forgot-password" className="text-xs font-medium text-blue-700 hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
               <Button type="submit" className="w-full" disabled={isSubmitting}>
                 {isSubmitting ? "Signing in..." : "Sign in"}
               </Button>

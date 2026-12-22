@@ -72,6 +72,19 @@ def test_register_login_refresh_and_privacy_controls(client):
     )
     assert refreshed.status_code == 200
 
+    # Forgot & reset password
+    forgot = client.post("/api/v1/auth/forgot-password", json={"email": "newstudent@mbu.asia"})
+    assert forgot.status_code == 200
+    reset = client.post(
+        "/api/v1/auth/reset-password",
+        json={"email": "newstudent@mbu.asia", "code": "123456", "new_password": "NewPassword123!"},
+    )
+    assert reset.status_code == 200
+    new_login = client.post(
+        "/api/v1/auth/login", json={"email": "newstudent@mbu.asia", "password": "NewPassword123!"}
+    )
+    assert new_login.status_code == 200
+
     # Export & delete account
     export_resp = client.get("/api/v1/users/me/export", headers=headers)
     assert export_resp.status_code == 200

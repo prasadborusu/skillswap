@@ -17,11 +17,13 @@ from app.core.security import (
 from app.models.user import StudentProfile, User, UserRole, UserStatus
 from app.schemas.auth import (
     ConfirmSignUpRequest,
+    ForgotPasswordRequest,
     LoginRequest,
     RefreshRequest,
     RegisterRequest,
     RegisterResponse,
     ResendCodeRequest,
+    ResetPasswordRequest,
     TokenResponse,
 )
 from app.schemas.common import MessageResponse
@@ -170,6 +172,50 @@ def resend_confirmation_code(payload: ResendCodeRequest):
         msg = exc.response["Error"].get("Message", "Failed to resend code")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
     return MessageResponse(message="Verification code resent to your email.")
+
+
+@router.post("/forgot-password", response_model=MessageResponse)
+def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
+    email = payload.email.lower()
+    if settings.AUTH_MODE == "cognito":
+        client = _cognito_client()
+        try:
+            client.forgot_password(
+                ClientId=settings.COGNITO_APP_CLIENT_ID,
+                Username=email,
+            )
+        except ClientError as exc:
+            code = exc.response["Error"].get("Code", "")
+            msg = exc.response["Error"].get("Message", "Failed to send reset code")
+            if code == "UserNotFoundException":
+                # Avoid leaking account existence
+                return MessageResponse(message="If an account exists for this email, a reset code has been sent.")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
+    return MessageResponse(message="If an account exists for this email, a reset code has been sent.")
+
+
+@router.post("/reset-password", response_model=MessageResponse)
+def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db)):
+    email = payload.email.lower()
+    if settings.AUTH_MODE == "cognito":
+        client = _cognito_client()
+        try:
+            client.confirm_forgot_password(
+                ClientId=settings.COGNITO_APP_CLIENT_ID,
+                Username=email,
+                ConfirmationCode=payload.code.strip(),
+                Password=payload.new_password,
+            )
+        except ClientError as exc:
+            msg = exc.response["Error"].get("Message", "Failed to reset password")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
+        return MessageResponse(message="Password reset successfully! You can now sign in.")
+
+    user = db.scalar(select(User).where(User.email == email))
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    save_local_credential(email, payload.new_password)
+    return MessageResponse(message="Password reset successfully! You can now sign in.")
 
 
 @router.post("/login", response_model=TokenResponse)
