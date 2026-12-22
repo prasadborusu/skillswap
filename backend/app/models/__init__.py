@@ -27,6 +27,7 @@ from app.models.skill import (
     StudentSkill,
     VideoStatus,
 )
+from app.models.test import Test, TestQuestion, TestSubmission
 from app.models.user import StudentProfile, TeacherProfile, User, UserRole, UserStatus
 
 __all__ = [
@@ -65,4 +66,7 @@ __all__ = [
     "ReportTargetType",
     "ReportStatus",
     "AuditLog",
+    "Test",
+    "TestQuestion",
+    "TestSubmission",
 ]

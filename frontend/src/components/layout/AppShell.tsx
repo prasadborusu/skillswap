@@ -7,6 +7,7 @@ import {
   Bell,
   BookOpen,
   Calendar,
+  ClipboardCheck,
   GraduationCap,
   Home,
   LogOut,
@@ -33,6 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const studentNav = [
     { href: "/dashboard", label: "Dashboard", icon: Home, accent: "text-blue-600" },
     { href: "/videos", label: "Skill Exchange", icon: PlayCircle, accent: "text-rose-600" },
+    { href: "/tests", label: "Tests", icon: ClipboardCheck, accent: "text-cyan-600" },
     { href: "/hubs", label: "Learning Hubs", icon: BookOpen, accent: "text-emerald-600" },
     { href: "/events", label: "Campus Events", icon: Calendar, accent: "text-amber-600" },
     { href: "/notifications", label: "Notifications", icon: Bell, accent: "text-pink-600" },
@@ -41,6 +43,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const teacherNav = [
     { href: "/teacher", label: "Teacher Dashboard", icon: GraduationCap, accent: "text-indigo-600" },
+    { href: "/tests", label: "Tests", icon: ClipboardCheck, accent: "text-cyan-600" },
     { href: "/videos", label: "Skill Exchange", icon: PlayCircle, accent: "text-rose-600" },
     { href: "/hubs", label: "Learning Hubs", icon: BookOpen, accent: "text-emerald-600" },
     { href: "/events", label: "Campus Events", icon: Calendar, accent: "text-amber-600" },
@@ -50,6 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const adminNav = [
     { href: "/admin", label: "Admin Console", icon: ShieldCheck, accent: "text-indigo-600" },
+    { href: "/tests", label: "Tests", icon: ClipboardCheck, accent: "text-cyan-600" },
     { href: "/videos", label: "Skill Exchange", icon: PlayCircle, accent: "text-rose-600" },
     { href: "/hubs", label: "Learning Hubs", icon: BookOpen, accent: "text-emerald-600" },
     { href: "/events", label: "Campus Events", icon: Calendar, accent: "text-amber-600" },
@@ -62,15 +66,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const mobileBottomNav =
     user?.role === "ADMIN"
-      ? [adminNav[0], adminNav[1], adminNav[2], adminNav[3], adminNav[5]]
+      ? [adminNav[0], adminNav[1], adminNav[2], adminNav[3], adminNav[4]]
       : user?.role === "TEACHER"
-      ? [teacherNav[0], teacherNav[1], teacherNav[2], teacherNav[3], teacherNav[5]]
+      ? [teacherNav[0], teacherNav[1], teacherNav[2], teacherNav[3], teacherNav[4]]
       : [
           { href: "/dashboard", label: "Home", icon: Home, accent: "text-blue-600" },
           { href: "/videos", label: "Exchange", icon: PlayCircle, accent: "text-rose-600" },
+          { href: "/tests", label: "Tests", icon: ClipboardCheck, accent: "text-cyan-600" },
           { href: "/hubs", label: "Hubs", icon: BookOpen, accent: "text-emerald-600" },
           { href: "/events", label: "Events", icon: Calendar, accent: "text-amber-600" },
-          { href: "/profile", label: "Profile", icon: UserCircle, accent: "text-sky-600" },
         ];
 
   const handleLogout = () => {

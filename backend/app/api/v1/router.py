@@ -9,6 +9,7 @@ from app.api.v1 import (
     notifications,
     skills,
     teacher,
+    tests_exam,
     uploads,
     users,
     videos,
@@ -23,6 +24,7 @@ api_router.include_router(exchange.router)
 api_router.include_router(hubs.router)
 api_router.include_router(hub_requests.router)
 api_router.include_router(teacher.router)
+api_router.include_router(tests_exam.router)
 api_router.include_router(events.router)
 api_router.include_router(notifications.router)
 api_router.include_router(uploads.router)
