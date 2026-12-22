@@ -91,3 +91,23 @@ def test_register_login_refresh_and_privacy_controls(client):
     del_resp = client.delete("/api/v1/users/me", headers=headers)
     assert del_resp.status_code == 200
     assert client.get("/api/v1/users/me", headers=headers).status_code == 403
+
+
+def test_admin_can_remove_user(client, db_session):
+    admin, admin_headers = create_test_user(db_session, "admin_del@mbu.asia", "Admin", UserRole.ADMIN)
+    student, student_headers = create_test_user(db_session, "rem_s@mbu.asia", "Remove Me", UserRole.STUDENT)
+
+    # Non-admin cannot delete users
+    assert client.delete(f"/api/v1/admin/users/{student.id}", headers=student_headers).status_code == 403
+
+    # Admin cannot delete self
+    assert client.delete(f"/api/v1/admin/users/{admin.id}", headers=admin_headers).status_code == 400
+
+    # Admin removes student
+    res = client.delete(f"/api/v1/admin/users/{student.id}", headers=admin_headers)
+    assert res.status_code == 200
+
+    # Student no longer appears in active list and token is rejected
+    students = client.get("/api/v1/admin/students", headers=admin_headers).json()
+    assert all(item["id"] != str(student.id) for item in students["items"])
+    assert client.get("/api/v1/users/me", headers=student_headers).status_code == 403

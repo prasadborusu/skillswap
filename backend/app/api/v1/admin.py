@@ -10,7 +10,7 @@ from app.core.security import require_roles
 from app.models.event import Event
 from app.models.governance import AuditLog, ReportStatus, UserReport
 from app.models.hub import Hub, HubMember, HubMemberStatus, HubRequest, HubRequestStatus, HubTeacher
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, UserStatus
 from app.schemas.admin import (
     AdminDashboardOut,
     AuditLogOut,
@@ -118,6 +118,33 @@ def admin_update_user_status(
     db.commit()
     db.refresh(user)
     return user
+
+
+@router.delete("/users/{user_id}", response_model=MessageResponse)
+def admin_delete_user(
+    user_id: uuid.UUID,
+    current_user: User = Depends(require_roles(UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+):
+    if user_id == current_user.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot remove your own admin account")
+    user = db.get(User, user_id)
+    if not user or user.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    user.status = UserStatus.DELETED
+    user.deleted_at = datetime.now(timezone.utc)
+    user.full_name = "Deleted User"
+    user.email = f"deleted-{user.id}@anonymized.local"
+    record_audit_log(
+        db,
+        actor_id=current_user.id,
+        action="DELETE_USER",
+        entity_type="user",
+        entity_id=str(user.id),
+        details={"role": user.role.value},
+    )
+    db.commit()
+    return MessageResponse(message="User removed successfully.")
 
 
 @router.get("/hubs", response_model=list[HubOut])

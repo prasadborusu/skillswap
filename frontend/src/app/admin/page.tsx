@@ -171,6 +171,16 @@ export default function AdminDashboardPage() {
     },
   });
 
+  const deleteUserMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/admin/users/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setFeedback("User removed.");
+      queryClient.invalidateQueries({ queryKey: ["admin-students"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-teachers"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-stats"] });
+    },
+  });
+
   return (
     <AppShell>
       <RoleGuard allowedRoles={["ADMIN"]}>
@@ -392,12 +402,26 @@ export default function AdminDashboardPage() {
                 <CardTitle className="mb-3">Students ({studentsQ.data?.total || 0})</CardTitle>
                 <div className="space-y-2">
                   {studentsQ.data?.items.map((s) => (
-                    <div key={s.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 text-sm">
-                      <div>
-                        <p className="font-medium">{s.full_name}</p>
-                        <p className="text-xs text-slate-500">{s.email}</p>
+                    <div key={s.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 p-2.5 text-sm">
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{s.full_name}</p>
+                        <p className="text-xs text-slate-500 truncate">{s.email}</p>
                       </div>
-                      <Badge variant={s.status === "ACTIVE" ? "green" : "red"}>{s.status}</Badge>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Badge variant={s.status === "ACTIVE" ? "green" : "red"}>{s.status}</Badge>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => {
+                            if (confirm(`Remove student "${s.full_name}" (${s.email})?`)) {
+                              deleteUserMutation.mutate(s.id);
+                            }
+                          }}
+                          disabled={deleteUserMutation.isPending}
+                        >
+                          Remove
+                        </Button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -406,12 +430,26 @@ export default function AdminDashboardPage() {
                 <CardTitle className="mb-3">Teachers ({teachersQ.data?.total || 0})</CardTitle>
                 <div className="space-y-2">
                   {teachersQ.data?.items.map((t) => (
-                    <div key={t.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-2.5 text-sm">
-                      <div>
-                        <p className="font-medium">{t.full_name}</p>
-                        <p className="text-xs text-slate-500">{t.email}</p>
+                    <div key={t.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 p-2.5 text-sm">
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{t.full_name}</p>
+                        <p className="text-xs text-slate-500 truncate">{t.email}</p>
                       </div>
-                      <Badge variant={t.status === "ACTIVE" ? "green" : "red"}>{t.status}</Badge>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <Badge variant={t.status === "ACTIVE" ? "green" : "red"}>{t.status}</Badge>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => {
+                            if (confirm(`Remove teacher "${t.full_name}" (${t.email})?`)) {
+                              deleteUserMutation.mutate(t.id);
+                            }
+                          }}
+                          disabled={deleteUserMutation.isPending}
+                        >
+                          Remove
+                        </Button>
+                      </div>
                     </div>
                   ))}
                 </div>
