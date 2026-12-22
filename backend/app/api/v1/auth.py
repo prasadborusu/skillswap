@@ -81,6 +81,10 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             # Upgrade pre-Cognito local dev account cleanly
             db.delete(existing)
             db.flush()
+        elif settings.AUTH_MODE != "cognito" and not existing.is_verified and existing.deleted_at is None:
+            # Allow unverified accounts to re-register cleanly with updated details and a fresh OTP
+            db.delete(existing)
+            db.flush()
         else:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered")
 
