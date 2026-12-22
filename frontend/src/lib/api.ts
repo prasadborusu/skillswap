@@ -85,10 +85,58 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, retry = 
   return resp.json();
 }
 
+async function compressImageIfNeeded(file: File): Promise<File> {
+  if (typeof window === "undefined" || !file.type.startsWith("image/") || file.size <= 150 * 1024) {
+    return file;
+  }
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      const url = URL.createObjectURL(file);
+      image.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(image);
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Image decode failed"));
+      };
+      image.src = url;
+    });
+
+    const maxDim = 1600;
+    let { width, height } = img;
+    if (width > maxDim || height > maxDim) {
+      const scale = Math.min(maxDim / width, maxDim / height);
+      width = Math.round(width * scale);
+      height = Math.round(height * scale);
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/webp", 0.82)
+    );
+    if (!blob || blob.size >= file.size) return file;
+
+    const baseName = file.name.replace(/\.[^.]+$/, "") || "image";
+    return new File([blob], `${baseName}.webp`, { type: "image/webp" });
+  } catch {
+    return file;
+  }
+}
+
 export async function uploadFileWithPresign(
   prefix: "profiles" | "events" | "hubs" | "resources" | "videos",
-  file: File
+  rawFile: File
 ): Promise<{ object_key: string }> {
+  const file = await compressImageIfNeeded(rawFile);
+
   const presign = await apiFetch<{ object_key: string; upload_url: string; method: string }>(
     "/uploads/presign",
     {
@@ -112,13 +160,25 @@ export async function uploadFileWithPresign(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const putResp = await fetch(uploadTarget, {
-    method: presign.method,
-    headers,
-    body: file,
-  });
-  if (!putResp.ok) {
-    throw new ApiError(putResp.status, "UPLOAD_FAILED", "File upload failed");
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45000);
+  try {
+    const putResp = await fetch(uploadTarget, {
+      method: presign.method,
+      headers,
+      body: file,
+      signal: controller.signal,
+    });
+    if (!putResp.ok) {
+      throw new ApiError(putResp.status, "UPLOAD_FAILED", "File upload failed");
+    }
+    return { object_key: presign.object_key };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(408, "UPLOAD_TIMEOUT", "Upload timed out. Please try a smaller file.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  return { object_key: presign.object_key };
 }
