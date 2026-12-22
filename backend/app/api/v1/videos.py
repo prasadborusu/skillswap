@@ -219,7 +219,6 @@ def admin_approve_video(
             title="Skill Video Approved!",
             message=f"Your skill video '{vid.title}' is now public on SkillSwap.",
             link="/videos",
-            email_to=uploader.email,
         )
     record_audit_log(
         db,
@@ -283,7 +282,6 @@ def admin_reject_video(
             title="Skill Video Needs Changes",
             message=f"Your video '{vid.title}' was not approved. Remarks: {payload.admin_remarks or 'None'}",
             link="/videos",
-            email_to=uploader.email,
         )
     record_audit_log(
         db,
