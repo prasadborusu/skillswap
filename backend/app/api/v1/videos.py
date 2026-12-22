@@ -10,7 +10,7 @@ from app.core.security import get_current_user, require_roles
 from app.core.storage import create_presigned_download
 from app.models.skill import SkillVideo, VideoStatus
 from app.models.user import StudentProfile, User, UserRole
-from app.schemas.common import PaginatedResponse
+from app.schemas.common import MessageResponse, PaginatedResponse
 from app.schemas.skill import SkillVideoCreate, SkillVideoOut, SkillVideoReview
 from app.services.audit_service import record_audit_log
 
@@ -157,6 +157,32 @@ def upload_skill_video(
     return _serialize_video(db, vid)
 
 
+@router.delete("/videos/{video_id}", response_model=MessageResponse)
+def delete_skill_video(
+    video_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    vid = db.get(SkillVideo, video_id)
+    if not vid:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video not found")
+    if vid.uploader_id != current_user.id and current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to delete this video")
+
+    if current_user.role == UserRole.ADMIN:
+        record_audit_log(
+            db,
+            actor_id=current_user.id,
+            action="DELETE_SKILL_VIDEO",
+            entity_type="skill_video",
+            entity_id=str(vid.id),
+            details={"title": vid.title, "uploader_id": str(vid.uploader_id)},
+        )
+    db.delete(vid)
+    db.commit()
+    return MessageResponse(message="Skill video deleted")
+
+
 @router.get("/admin/videos", response_model=list[SkillVideoOut])
 def admin_list_videos(
     status_filter: Optional[VideoStatus] = Query(default=None, alias="status"),
@@ -208,6 +234,32 @@ def admin_approve_video(
     return _serialize_video(db, vid)
 
 
+@router.delete("/videos/{video_id}", response_model=MessageResponse)
+def delete_skill_video(
+    video_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    vid = db.get(SkillVideo, video_id)
+    if not vid:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video not found")
+    if vid.uploader_id != current_user.id and current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to delete this video")
+
+    if current_user.role == UserRole.ADMIN:
+        record_audit_log(
+            db,
+            actor_id=current_user.id,
+            action="DELETE_SKILL_VIDEO",
+            entity_type="skill_video",
+            entity_id=str(vid.id),
+            details={"title": vid.title, "uploader_id": str(vid.uploader_id)},
+        )
+    db.delete(vid)
+    db.commit()
+    return MessageResponse(message="Skill video deleted")
+
+
 @router.post("/admin/videos/{video_id}/reject", response_model=SkillVideoOut)
 def admin_reject_video(
     video_id: uuid.UUID,
@@ -244,3 +296,29 @@ def admin_reject_video(
     db.commit()
     db.refresh(vid)
     return _serialize_video(db, vid)
+
+
+@router.delete("/videos/{video_id}", response_model=MessageResponse)
+def delete_skill_video(
+    video_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    vid = db.get(SkillVideo, video_id)
+    if not vid:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Video not found")
+    if vid.uploader_id != current_user.id and current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have permission to delete this video")
+
+    if current_user.role == UserRole.ADMIN:
+        record_audit_log(
+            db,
+            actor_id=current_user.id,
+            action="DELETE_SKILL_VIDEO",
+            entity_type="skill_video",
+            entity_id=str(vid.id),
+            details={"title": vid.title, "uploader_id": str(vid.uploader_id)},
+        )
+    db.delete(vid)
+    db.commit()
+    return MessageResponse(message="Skill video deleted")

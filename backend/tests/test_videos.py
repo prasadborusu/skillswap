@@ -67,3 +67,13 @@ def test_skill_video_upload_and_admin_moderation(client, db_session):
     assert drive_vid.status_code == 201
     assert drive_vid.json()["is_embed"] is True
     assert drive_vid.json()["video_url"] == "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/preview"
+    drive_id = drive_vid.json()["id"]
+
+    # Another student CANNOT delete s1's video
+    assert client.delete(f"/api/v1/videos/{drive_id}", headers=s2_h).status_code == 403
+
+    # Uploader CAN delete own video
+    assert client.delete(f"/api/v1/videos/{drive_id}", headers=s1_h).status_code == 200
+
+    # Admin CAN delete any video
+    assert client.delete(f"/api/v1/videos/{vid_id}", headers=admin_h).status_code == 200

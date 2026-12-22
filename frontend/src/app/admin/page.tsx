@@ -79,6 +79,14 @@ export default function AdminDashboardPage() {
     },
   });
 
+  const deleteVideoMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/videos/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setFeedback("Skill video deleted.");
+      queryClient.invalidateQueries({ queryKey: ["admin-videos"] });
+    },
+  });
+
   const reviewHubReqMutation = useMutation({
     mutationFn: ({ id, action }: { id: string; action: "approve" | "reject" }) =>
       apiFetch(`/admin/hub-requests/${id}/${action}`, {
@@ -227,16 +235,28 @@ export default function AdminDashboardPage() {
                         </p>
                         {v.description && <p className="text-sm text-slate-700 mt-2">{v.description}</p>}
                       </div>
-                      {v.status === "PENDING" && (
-                        <div className="flex gap-2 shrink-0">
-                          <Button size="sm" onClick={() => reviewVideoMutation.mutate({ id: v.id, action: "approve" })}>
-                            Approve &amp; Publish
-                          </Button>
-                          <Button size="sm" variant="danger" onClick={() => reviewVideoMutation.mutate({ id: v.id, action: "reject" })}>
-                            Reject
-                          </Button>
-                        </div>
-                      )}
+                      <div className="flex flex-wrap gap-2 shrink-0">
+                        {v.status === "PENDING" && (
+                          <>
+                            <Button size="sm" onClick={() => reviewVideoMutation.mutate({ id: v.id, action: "approve" })}>
+                              Approve &amp; Publish
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={() => reviewVideoMutation.mutate({ id: v.id, action: "reject" })}>
+                              Reject
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => {
+                            if (confirm(`Delete "${v.title}"?`)) deleteVideoMutation.mutate(v.id);
+                          }}
+                          disabled={deleteVideoMutation.isPending}
+                        >
+                          Delete
+                        </Button>
+                      </div>
                     </div>
                   </Card>
                 ))

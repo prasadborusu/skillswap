@@ -12,12 +12,14 @@ import { Card, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { EmptyState, ErrorState, LoadingState, SuccessBanner } from "@/components/ui/StateFeedback";
 import { apiFetch, uploadFileWithPresign } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { formatDate } from "@/lib/utils";
 import type { PaginatedResponse, SkillVideo } from "@/types";
 
 const CHIPS = ["All", "My Uploads", "Programming", "AI & ML", "Design", "Communication", "Academics"];
 
 function SkillVideosContent() {
+  const { user } = useAuth();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
 
@@ -100,6 +102,16 @@ function SkillVideosContent() {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => apiFetch(`/videos/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      setFeedback("Video deleted.");
+      setActiveVideo(null);
+      queryClient.invalidateQueries({ queryKey: ["my-skill-videos"] });
+      queryClient.invalidateQueries({ queryKey: ["skill-videos"] });
+    },
+  });
+
   const videos = isMyUploads ? myVideosQ.data || [] : feedQ.data?.items || [];
   const loading = isMyUploads ? myVideosQ.isLoading : feedQ.isLoading;
 
@@ -170,9 +182,21 @@ function SkillVideosContent() {
                   </p>
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
                 <Badge variant="purple">{activeVideo.skill_name}</Badge>
                 <Badge variant="blue">{activeVideo.category}</Badge>
+                {(user?.id === activeVideo.uploader_id || user?.role === "ADMIN") && (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      if (confirm(`Delete "${activeVideo.title}"?`)) deleteMutation.mutate(activeVideo.id);
+                    }}
+                    disabled={deleteMutation.isPending}
+                  >
+                    Delete
+                  </Button>
+                )}
               </div>
             </div>
             {activeVideo.description && (
@@ -231,57 +255,72 @@ function SkillVideosContent() {
       ) : (
         <div className="grid gap-x-4 gap-y-7 sm:grid-cols-2 lg:grid-cols-3">
           {videos.map((v) => (
-            <button
-              key={v.id}
-              onClick={() => (v.status === "APPROVED" ? watchMutation.mutate(v.id) : setActiveVideo(v))}
-              className="group text-left flex flex-col cursor-pointer"
-            >
-              <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-gradient-to-br from-[#0f294a] via-indigo-700 to-rose-600 flex items-center justify-center shadow-xs">
-                {v.thumbnail_url ? (
-                  <img
-                    src={v.thumbnail_url}
-                    alt={v.title}
-                    className="h-full w-full object-cover group-hover:scale-[1.02] transition-transform"
-                  />
-                ) : (
-                  <Video className="h-10 w-10 text-white/85 group-hover:scale-110 transition-transform" />
-                )}
-                <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-medium text-white">
-                  {v.skill_name}
-                </span>
-                {isMyUploads && (
-                  <span
-                    className={`absolute top-2 left-2 rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                      v.status === "APPROVED"
-                        ? "bg-emerald-600 text-white"
-                        : v.status === "REJECTED"
-                        ? "bg-red-600 text-white"
-                        : "bg-amber-400 text-slate-900"
-                    }`}
-                  >
-                    {v.status}
+            <div key={v.id} className="group flex flex-col">
+              <button
+                onClick={() => (v.status === "APPROVED" ? watchMutation.mutate(v.id) : setActiveVideo(v))}
+                className="text-left flex flex-col cursor-pointer"
+              >
+                <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-gradient-to-br from-[#0f294a] via-indigo-700 to-rose-600 flex items-center justify-center shadow-xs">
+                  {v.thumbnail_url ? (
+                    <img
+                      src={v.thumbnail_url}
+                      alt={v.title}
+                      className="h-full w-full object-cover group-hover:scale-[1.02] transition-transform"
+                    />
+                  ) : (
+                    <Video className="h-10 w-10 text-white/85 group-hover:scale-110 transition-transform" />
+                  )}
+                  <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-medium text-white">
+                    {v.skill_name}
                   </span>
-                )}
-              </div>
-
-              <div className="mt-3 flex gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold text-white">
-                  {v.uploader_name.slice(0, 2).toUpperCase()}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-slate-900 line-clamp-2 leading-snug group-hover:text-blue-700">
-                    {v.title}
-                  </h3>
-                  <p className="mt-1 text-xs text-slate-600">{v.uploader_name}</p>
-                  <p className="text-xs text-slate-500 flex items-center gap-1">
-                    <Eye className="h-3 w-3" /> {v.views_count} views · {formatDate(v.created_at)}
-                  </p>
-                  {isMyUploads && v.admin_remarks && (
-                    <p className="mt-1 text-[11px] text-amber-700">Remarks: {v.admin_remarks}</p>
+                  {isMyUploads && (
+                    <span
+                      className={`absolute top-2 left-2 rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                        v.status === "APPROVED"
+                          ? "bg-emerald-600 text-white"
+                          : v.status === "REJECTED"
+                          ? "bg-red-600 text-white"
+                          : "bg-amber-400 text-slate-900"
+                      }`}
+                    >
+                      {v.status}
+                    </span>
                   )}
                 </div>
-              </div>
-            </button>
+
+                <div className="mt-3 flex gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-xs font-bold text-white">
+                    {v.uploader_name.slice(0, 2).toUpperCase()}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-slate-900 line-clamp-2 leading-snug group-hover:text-blue-700">
+                      {v.title}
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-600">{v.uploader_name}</p>
+                    <p className="text-xs text-slate-500 flex items-center gap-1">
+                      <Eye className="h-3 w-3" /> {v.views_count} views · {formatDate(v.created_at)}
+                    </p>
+                    {isMyUploads && v.admin_remarks && (
+                      <p className="mt-1 text-[11px] text-amber-700">Remarks: {v.admin_remarks}</p>
+                    )}
+                  </div>
+                </div>
+              </button>
+              {isMyUploads && (
+                <div className="mt-2 flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      if (confirm(`Delete "${v.title}"?`)) deleteMutation.mutate(v.id);
+                    }}
+                    disabled={deleteMutation.isPending}
+                  >
+                    Delete Video
+                  </Button>
+                </div>
+              )}
+            </div>
           ))}
         </div>
       )}
