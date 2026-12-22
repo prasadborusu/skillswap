@@ -158,6 +158,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
         email,
         "Verify your SkillSwap account",
         f"Hi {user.full_name},\n\nYour SkillSwap verification code is: {otp}\nThis code expires in 15 minutes.",
+        raise_on_error=True,
     )
 
     return RegisterResponse(
@@ -212,6 +213,7 @@ def resend_confirmation_code(payload: ResendCodeRequest, db: Session = Depends(g
             email,
             "Your new SkillSwap verification code",
             f"Your SkillSwap verification code is: {otp}\nThis code expires in 15 minutes.",
+            raise_on_error=True,
         )
         return MessageResponse(message="Verification code resent to your email.")
     client = _cognito_client()
@@ -255,6 +257,7 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
             email,
             "SkillSwap Password Reset Code",
             f"Your SkillSwap password reset code is: {otp}\nThis code expires in 15 minutes.",
+            raise_on_error=True,
         )
     return MessageResponse(message="If an account exists for this email, a reset code has been sent.")
 

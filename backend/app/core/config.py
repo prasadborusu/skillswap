@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB
     MAX_VIDEO_UPLOAD_SIZE_BYTES: int = 30 * 1024 * 1024  # 30 MB (Free Tier friendly)
 
-    # Email ("console", "ses", or "smtp")
+    # Email ("console", "smtp", "brevo", "resend", or "ses")
     EMAIL_MODE: str = "console"
     SES_SENDER_EMAIL: str = "noreply@skillswap.edu"
     SMTP_HOST: str = ""
@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
     SMTP_FROM_EMAIL: str = ""
+    BREVO_API_KEY: str = ""
+    RESEND_API_KEY: str = ""
 
     # CORS
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
