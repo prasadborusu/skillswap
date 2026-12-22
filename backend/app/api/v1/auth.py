@@ -342,6 +342,18 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             db.flush()
             user = None
         if not user:
+            existing_email = db.scalar(select(User).where(User.email == email))
+            if existing_email:
+                if existing_email.deleted_at is not None:
+                    existing_email.email = f"deleted-{existing_email.id}@anonymized.local"
+                    existing_email.cognito_sub = f"deleted-{existing_email.id}"
+                    db.flush()
+                else:
+                    existing_email.cognito_sub = sub
+                    db.commit()
+                    db.refresh(existing_email)
+                    user = existing_email
+        if not user:
             # Sync user created directly in Cognito
             raw_role = claims.get("custom:role", "STUDENT")
             role = UserRole(raw_role) if raw_role in UserRole.__members__ else UserRole.STUDENT
