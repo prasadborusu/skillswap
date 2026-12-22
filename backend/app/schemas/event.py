@@ -7,7 +7,7 @@ from app.models.event import EventCategory, EventStatus
 
 class EventCreate(BaseModel):
     title: str = Field(min_length=3, max_length=200)
-    description: str = Field(min_length=10, max_length=5000)
+    description: str = Field(min_length=2, max_length=5000)
     organizer: str = Field(min_length=2, max_length=150)
     category: EventCategory
     event_date: date
@@ -22,7 +22,7 @@ class EventCreate(BaseModel):
 
 class EventUpdate(BaseModel):
     title: Optional[str] = Field(default=None, min_length=3, max_length=200)
-    description: Optional[str] = Field(default=None, min_length=10, max_length=5000)
+    description: Optional[str] = Field(default=None, min_length=2, max_length=5000)
     organizer: Optional[str] = Field(default=None, min_length=2, max_length=150)
     category: Optional[EventCategory] = None
     event_date: Optional[date] = None
