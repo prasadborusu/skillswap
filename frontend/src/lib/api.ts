@@ -177,6 +177,25 @@ export async function uploadFileWithPresign(
     if (err instanceof DOMException && err.name === "AbortError") {
       throw new ApiError(408, "UPLOAD_TIMEOUT", "Upload timed out. Please try a smaller file.");
     }
+    // Fallback to backend /uploads/direct if direct S3 PUT is blocked by S3 CORS on a preview/custom domain
+    if (presign.upload_url.startsWith("http")) {
+      const qs = new URLSearchParams({
+        prefix,
+        file_name: file.name,
+        mime_type: file.type,
+      });
+      const fallbackHeaders: Record<string, string> = { "Content-Type": file.type };
+      if (token) fallbackHeaders["Authorization"] = `Bearer ${token}`;
+      const directResp = await fetch(`${API_BASE}/uploads/direct?${qs.toString()}`, {
+        method: "POST",
+        headers: fallbackHeaders,
+        body: file,
+      });
+      if (!directResp.ok) {
+        throw new ApiError(directResp.status, "UPLOAD_FAILED", "File upload failed");
+      }
+      return directResp.json();
+    }
     throw err;
   } finally {
     clearTimeout(timeoutId);

@@ -85,3 +85,26 @@ def create_presigned_download(object_key: str) -> str:
             ExpiresIn=3600,
         )
     return f"/api/v1/uploads/local/{object_key}"
+
+
+def upload_bytes_direct(prefix: str, file_name: str, mime_type: str, data: bytes) -> str:
+    ext = validate_upload_request(prefix, file_name, mime_type, len(data))
+    object_key = f"{prefix}/{uuid.uuid4()}{ext}"
+    if settings.STORAGE_MODE == "s3" and settings.S3_BUCKET_NAME:
+        try:
+            s3 = _s3_client()
+            s3.put_object(
+                Bucket=settings.S3_BUCKET_NAME,
+                Key=object_key,
+                Body=data,
+                ContentType=mime_type,
+            )
+            return object_key
+        except (BotoCoreError, ClientError) as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Failed to upload file to S3") from exc
+
+    base_dir = Path(settings.LOCAL_UPLOAD_DIR).resolve()
+    target = (base_dir / object_key).resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    return object_key

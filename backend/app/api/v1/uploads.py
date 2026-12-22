@@ -1,9 +1,9 @@
 from pathlib import Path
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse
 from app.core.config import get_settings
 from app.core.security import get_current_user
-from app.core.storage import create_presigned_upload
+from app.core.storage import create_presigned_upload, upload_bytes_direct
 from app.models.user import User
 from app.schemas.admin import PresignUploadRequest, PresignUploadResponse
 from app.schemas.common import MessageResponse
@@ -24,6 +24,19 @@ def get_presigned_upload(
         file_size=payload.file_size,
     )
     return PresignUploadResponse(**result)
+
+
+@router.post("/direct")
+async def direct_upload(
+    request: Request,
+    prefix: str = Query(...),
+    file_name: str = Query(...),
+    mime_type: str = Query(...),
+    current_user: User = Depends(get_current_user),
+):
+    data = await request.body()
+    object_key = upload_bytes_direct(prefix=prefix, file_name=file_name, mime_type=mime_type, data=data)
+    return {"object_key": object_key}
 
 
 @router.put("/local/{object_key:path}", response_model=MessageResponse)
