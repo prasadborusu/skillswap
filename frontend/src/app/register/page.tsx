@@ -121,7 +121,7 @@ export default function RegisterPage() {
             <>
               <CardTitle className="text-xl">Verify Your Email</CardTitle>
               <p className="mt-1 text-sm text-slate-600">
-                We sent a 6-digit verification code via Amazon Cognito to{" "}
+                We sent a 6-digit verification code to{" "}
                 <strong>{pendingEmail}</strong>.
               </p>
               <form key="verify-form" onSubmit={handleConfirmCode} className="mt-5 space-y-4">

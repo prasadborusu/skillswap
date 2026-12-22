@@ -1,4 +1,5 @@
-from app.models.user import UserRole
+from sqlalchemy import select
+from app.models.user import User, UserRole
 from tests.conftest import create_test_user
 
 
@@ -19,7 +20,7 @@ def test_student_cannot_access_admin_apis(client, db_session):
     ).status_code == 403
 
 
-def test_register_login_refresh_and_privacy_controls(client):
+def test_register_login_refresh_and_privacy_controls(client, db_session):
     # Cannot self-register as ADMIN
     bad_reg = client.post(
         "/api/v1/auth/register",
@@ -55,29 +56,53 @@ def test_register_login_refresh_and_privacy_controls(client):
         },
     )
     assert reg.status_code == 201
-    tokens = reg.json()
-    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    assert reg.json()["requires_confirmation"] is True
 
-    me = client.get("/api/v1/users/me", headers=headers)
-    assert me.status_code == 200
-    assert me.json()["email"] == "newstudent@mbu.asia"
+    # Cannot login before email verification
+    unverified_login = client.post(
+        "/api/v1/auth/login", json={"email": "newstudent@mbu.asia", "password": "Password123!"}
+    )
+    assert unverified_login.status_code == 403
+    assert "EMAIL_NOT_VERIFIED" in unverified_login.text
+
+    # Confirm with OTP stored on user
+    user_row = db_session.scalar(select(User).where(User.email == "newstudent@mbu.asia"))
+    assert user_row is not None and user_row.verification_code is not None
+    confirm_resp = client.post(
+        "/api/v1/auth/confirm",
+        json={"email": "newstudent@mbu.asia", "code": user_row.verification_code},
+    )
+    assert confirm_resp.status_code == 200
 
     # Login & refresh
     login = client.post(
         "/api/v1/auth/login", json={"email": "newstudent@mbu.asia", "password": "Password123!"}
     )
     assert login.status_code == 200
+    tokens = login.json()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    me = client.get("/api/v1/users/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["email"] == "newstudent@mbu.asia"
+
     refreshed = client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": login.json()["refresh_token"]}
+        "/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}
     )
     assert refreshed.status_code == 200
 
     # Forgot & reset password
     forgot = client.post("/api/v1/auth/forgot-password", json={"email": "newstudent@mbu.asia"})
     assert forgot.status_code == 200
+    db_session.refresh(user_row)
+    assert user_row.verification_code is not None
     reset = client.post(
         "/api/v1/auth/reset-password",
-        json={"email": "newstudent@mbu.asia", "code": "123456", "new_password": "NewPassword123!"},
+        json={
+            "email": "newstudent@mbu.asia",
+            "code": user_row.verification_code,
+            "new_password": "NewPassword123!",
+        },
     )
     assert reset.status_code == 200
     new_login = client.post(

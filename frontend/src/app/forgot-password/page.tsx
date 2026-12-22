@@ -84,7 +84,7 @@ export default function ForgotPasswordPage() {
           <CardTitle className="text-xl">Reset Your Password</CardTitle>
           <p className="mt-1 text-sm text-slate-500">
             {step === "request"
-              ? "Enter your account email and Amazon Cognito will send you a 6-digit reset code."
+              ? "Enter your account email and we will send you a 6-digit reset code."
               : `Enter the verification code sent to ${email} and choose a new password.`}
           </p>
 

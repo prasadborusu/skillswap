@@ -42,15 +42,23 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_BYTES: int = 10 * 1024 * 1024  # 10 MB
     MAX_VIDEO_UPLOAD_SIZE_BYTES: int = 30 * 1024 * 1024  # 30 MB (Free Tier friendly)
 
-    # AWS SES
-    EMAIL_MODE: str = "console"  # "console" or "ses"
+    # Email ("console", "ses", or "smtp")
+    EMAIL_MODE: str = "console"
     SES_SENDER_EMAIL: str = "noreply@skillswap.edu"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
 
     # CORS
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     @property
     def resolved_database_url(self) -> str:
+        default_url = "postgresql+psycopg://skillswap:skillswap@localhost:5432/skillswap"
+        if self.DATABASE_URL and self.DATABASE_URL != default_url:
+            return self.DATABASE_URL
         if self.DB_SECRET_ARN and self.DB_HOST:
             session_kwargs = {"region_name": self.AWS_REGION}
             if self.AWS_PROFILE:

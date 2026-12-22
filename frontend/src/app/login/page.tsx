@@ -76,7 +76,7 @@ export default function LoginPage() {
         <Card>
           <CardTitle className="text-xl">Sign in to SkillSwap</CardTitle>
           <p className="mt-1 text-sm text-slate-500">
-            Authenticated via Amazon Cognito — access your Skill Exchange, Learning Hubs, and Events.
+            Access your Skill Exchange, Learning Hubs, and Campus Events.
           </p>
 
           {needsVerificationEmail ? (

@@ -1,4 +1,6 @@
+import secrets
 import uuid
+from datetime import datetime, timedelta, timezone
 import boto3
 from botocore import UNSIGNED
 from botocore.config import Config
@@ -8,11 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.notifications import send_email_notification
 from app.core.security import (
     create_local_token,
     decode_token,
-    save_local_credential,
-    verify_local_credential,
+    hash_password,
+    verify_password,
 )
 from app.models.user import StudentProfile, User, UserRole, UserStatus
 from app.schemas.auth import (
@@ -30,6 +33,22 @@ from app.schemas.common import MessageResponse
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 settings = get_settings()
+
+
+def _generate_otp() -> tuple[str, datetime]:
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+    return code, expires_at
+
+
+def _verify_user_otp(user: User, code: str) -> None:
+    if not user.verification_code or user.verification_code != code.strip():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification code")
+    expires_at = user.verification_expires_at
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if not expires_at or expires_at < datetime.now(timezone.utc):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code has expired")
 
 
 def _cognito_client():
@@ -111,12 +130,17 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             role=UserRole.STUDENT,
         )
 
-    # Local dev mode
+    # Database + bcrypt + JWT mode with 6-digit email verification
     cognito_sub = f"local-{uuid.uuid4()}"
+    otp, expires_at = _generate_otp()
     user = User(
         cognito_sub=cognito_sub,
         email=email,
         full_name=payload.full_name.strip(),
+        password_hash=hash_password(payload.password),
+        is_verified=False,
+        verification_code=otp,
+        verification_expires_at=expires_at,
         role=UserRole.STUDENT,
         status=UserStatus.ACTIVE,
     )
@@ -129,27 +153,40 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
             year_of_study=payload.year_of_study,
         )
     )
-    save_local_credential(user.email, payload.password)
     db.commit()
+    send_email_notification(
+        email,
+        "Verify your SkillSwap account",
+        f"Hi {user.full_name},\n\nYour SkillSwap verification code is: {otp}\nThis code expires in 15 minutes.",
+    )
 
     return RegisterResponse(
-        requires_confirmation=False,
-        message="Account created",
-        access_token=create_local_token(cognito_sub, user.role.value, user.email, "access"),
-        refresh_token=create_local_token(cognito_sub, user.role.value, user.email, "refresh"),
+        requires_confirmation=True,
+        message="Verification code sent to your email. Please confirm your account.",
         role=user.role,
     )
 
 
 @router.post("/confirm", response_model=MessageResponse)
-def confirm_signup(payload: ConfirmSignUpRequest):
+def confirm_signup(payload: ConfirmSignUpRequest, db: Session = Depends(get_db)):
+    email = payload.email.lower()
     if settings.AUTH_MODE != "cognito":
-        return MessageResponse(message="Account confirmed")
+        user = db.scalar(select(User).where(User.email == email, User.deleted_at.is_(None)))
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+        if user.is_verified:
+            return MessageResponse(message="Email is already verified. You can sign in.")
+        _verify_user_otp(user, payload.code)
+        user.is_verified = True
+        user.verification_code = None
+        user.verification_expires_at = None
+        db.commit()
+        return MessageResponse(message="Email verified successfully! You can now sign in.")
     client = _cognito_client()
     try:
         client.confirm_sign_up(
             ClientId=settings.COGNITO_APP_CLIENT_ID,
-            Username=payload.email.lower(),
+            Username=email,
             ConfirmationCode=payload.code.strip(),
         )
     except ClientError as exc:
@@ -159,14 +196,29 @@ def confirm_signup(payload: ConfirmSignUpRequest):
 
 
 @router.post("/resend-code", response_model=MessageResponse)
-def resend_confirmation_code(payload: ResendCodeRequest):
+def resend_confirmation_code(payload: ResendCodeRequest, db: Session = Depends(get_db)):
+    email = payload.email.lower()
     if settings.AUTH_MODE != "cognito":
-        return MessageResponse(message="Verification code not required in local mode")
+        user = db.scalar(select(User).where(User.email == email, User.deleted_at.is_(None)))
+        if not user:
+            return MessageResponse(message="If an account exists, a new verification code has been sent.")
+        if user.is_verified:
+            return MessageResponse(message="Email is already verified.")
+        otp, expires_at = _generate_otp()
+        user.verification_code = otp
+        user.verification_expires_at = expires_at
+        db.commit()
+        send_email_notification(
+            email,
+            "Your new SkillSwap verification code",
+            f"Your SkillSwap verification code is: {otp}\nThis code expires in 15 minutes.",
+        )
+        return MessageResponse(message="Verification code resent to your email.")
     client = _cognito_client()
     try:
         client.resend_confirmation_code(
             ClientId=settings.COGNITO_APP_CLIENT_ID,
-            Username=payload.email.lower(),
+            Username=email,
         )
     except ClientError as exc:
         msg = exc.response["Error"].get("Message", "Failed to resend code")
@@ -191,6 +243,19 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
                 # Avoid leaking account existence
                 return MessageResponse(message="If an account exists for this email, a reset code has been sent.")
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
+        return MessageResponse(message="If an account exists for this email, a reset code has been sent.")
+
+    user = db.scalar(select(User).where(User.email == email, User.deleted_at.is_(None)))
+    if user:
+        otp, expires_at = _generate_otp()
+        user.verification_code = otp
+        user.verification_expires_at = expires_at
+        db.commit()
+        send_email_notification(
+            email,
+            "SkillSwap Password Reset Code",
+            f"Your SkillSwap password reset code is: {otp}\nThis code expires in 15 minutes.",
+        )
     return MessageResponse(message="If an account exists for this email, a reset code has been sent.")
 
 
@@ -211,10 +276,15 @@ def reset_password(payload: ResetPasswordRequest, db: Session = Depends(get_db))
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg) from exc
         return MessageResponse(message="Password reset successfully! You can now sign in.")
 
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(User.email == email, User.deleted_at.is_(None)))
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    save_local_credential(email, payload.new_password)
+    _verify_user_otp(user, payload.code)
+    user.password_hash = hash_password(payload.new_password)
+    user.is_verified = True
+    user.verification_code = None
+    user.verification_expires_at = None
+    db.commit()
     return MessageResponse(message="Password reset successfully! You can now sign in.")
 
 
@@ -274,10 +344,12 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
         return TokenResponse(access_token=id_token, refresh_token=refresh_tok, role=user.role)
 
-    # Local dev mode
+    # Database + bcrypt + JWT mode
     user = db.scalar(select(User).where(User.email == email))
-    if not user or not verify_local_credential(email, payload.password):
+    if not user or not user.password_hash or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+    if not user.is_verified:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="EMAIL_NOT_VERIFIED")
     if user.status != UserStatus.ACTIVE or user.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is suspended or deleted")
 
