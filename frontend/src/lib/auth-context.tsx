@@ -1,8 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch, clearTokens, getAccessToken, setTokens } from "@/lib/api";
+import { API_BASE, apiFetch, clearTokens, getAccessToken, setTokens } from "@/lib/api";
 import type { User, UserRole } from "@/types";
 
 interface AuthContextValue {
@@ -21,6 +21,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
 
   const { data: user = null, isLoading, refetch } = useQuery<User | null>({
     queryKey: ["current-user", hasToken],
+    enabled: hasToken,
     queryFn: async () => {
       if (!getAccessToken()) return null;
       try {
@@ -31,7 +32,7 @@ function AuthProviderInner({ children }: { children: React.ReactNode }) {
         return null;
       }
     },
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 
   const login = async (email: string, password: string): Promise<UserRole> => {
@@ -70,10 +71,20 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { retry: 1, refetchOnWindowFocus: false },
+          queries: {
+            staleTime: 60_000,
+            gcTime: 10 * 60_000,
+            retry: 1,
+            refetchOnWindowFocus: false,
+          },
         },
       })
   );
+
+  useEffect(() => {
+    const healthUrl = `${API_BASE.replace(/\/api\/v1$/, "")}/health`;
+    fetch(healthUrl, { method: "GET" }).catch(() => {});
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

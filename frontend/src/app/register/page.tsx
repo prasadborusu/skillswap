@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -42,6 +42,16 @@ export default function RegisterPage() {
   const [verifyCode, setVerifyCode] = useState("");
   const [verifySuccess, setVerifySuccess] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const {
     register,
@@ -67,6 +77,7 @@ export default function RegisterPage() {
 
       if (res.requires_confirmation) {
         setPendingEmail(data.email.toLowerCase());
+        setResendCooldown(120);
         return;
       }
 
@@ -100,17 +111,27 @@ export default function RegisterPage() {
   };
 
   const handleResend = async () => {
-    if (!pendingEmail) return;
+    if (!pendingEmail || resendCooldown > 0 || resending) return;
     setServerError(null);
+    setResending(true);
     try {
       const res = await apiFetch<{ message: string }>("/auth/resend-code", {
         method: "POST",
         body: JSON.stringify({ email: pendingEmail }),
       });
       setVerifySuccess(res.message);
+      setResendCooldown(120);
     } catch (err) {
       setServerError(err instanceof Error ? err.message : "Could not resend code");
+    } finally {
+      setResending(false);
     }
+  };
+
+  const formatCooldown = (secs: number) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
   };
 
   return (
@@ -136,8 +157,18 @@ export default function RegisterPage() {
                 <Button type="submit" className="w-full" disabled={verifying || !verifyCode}>
                   {verifying ? "Verifying..." : "Verify & Continue to Sign In"}
                 </Button>
-                <Button type="button" variant="outline" className="w-full" onClick={handleResend}>
-                  Resend Verification Code
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={handleResend}
+                  disabled={resendCooldown > 0 || resending}
+                >
+                  {resending
+                    ? "Sending..."
+                    : resendCooldown > 0
+                    ? `Resend available in ${formatCooldown(resendCooldown)}`
+                    : "Resend Verification Code"}
                 </Button>
               </form>
             </>

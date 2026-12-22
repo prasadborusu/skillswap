@@ -65,6 +65,10 @@ def test_register_login_refresh_and_privacy_controls(client, db_session):
     assert unverified_login.status_code == 403
     assert "EMAIL_NOT_VERIFIED" in unverified_login.text
 
+    # Resend immediately is blocked by 2-minute cooldown
+    resend_blocked = client.post("/api/v1/auth/resend-code", json={"email": "newstudent@mbu.asia"})
+    assert resend_blocked.status_code == 429
+
     # Confirm with OTP stored on user
     user_row = db_session.scalar(select(User).where(User.email == "newstudent@mbu.asia"))
     assert user_row is not None and user_row.verification_code is not None

@@ -205,6 +205,15 @@ def resend_confirmation_code(payload: ResendCodeRequest, db: Session = Depends(g
             return MessageResponse(message="If an account exists, a new verification code has been sent.")
         if user.is_verified:
             return MessageResponse(message="Email is already verified.")
+        if user.verification_expires_at is not None:
+            expires_at = user.verification_expires_at
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            if (expires_at - datetime.now(timezone.utc)) > timedelta(minutes=13):
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Please wait 2 minutes before requesting another verification code.",
+                )
         otp, expires_at = _generate_otp()
         user.verification_code = otp
         user.verification_expires_at = expires_at

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -28,6 +28,16 @@ export default function LoginPage() {
   const [needsVerificationEmail, setNeedsVerificationEmail] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resending, setResending] = useState(false);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const {
     register,
@@ -70,6 +80,30 @@ export default function LoginPage() {
     }
   };
 
+  const handleResend = async () => {
+    if (!needsVerificationEmail || resendCooldown > 0 || resending) return;
+    setServerError(null);
+    setResending(true);
+    try {
+      const res = await apiFetch<{ message: string }>("/auth/resend-code", {
+        method: "POST",
+        body: JSON.stringify({ email: needsVerificationEmail }),
+      });
+      setVerifyMsg(res.message);
+      setResendCooldown(120);
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : "Could not resend code");
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const formatCooldown = (secs: number) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
+  };
+
   return (
     <AppShell>
       <div className="mx-auto max-w-md py-10">
@@ -82,6 +116,7 @@ export default function LoginPage() {
           {needsVerificationEmail ? (
             <form key="verify-login-form" onSubmit={handleVerify} className="mt-6 space-y-4">
               {serverError && <ErrorState message={serverError} />}
+              {verifyMsg && <SuccessBanner message={verifyMsg} />}
               <Input
                 label={`Verification Code for ${needsVerificationEmail}`}
                 placeholder="123456"
@@ -90,6 +125,19 @@ export default function LoginPage() {
               />
               <Button type="submit" className="w-full" disabled={!code}>
                 Verify Email
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={handleResend}
+                disabled={resendCooldown > 0 || resending}
+              >
+                {resending
+                  ? "Sending..."
+                  : resendCooldown > 0
+                  ? `Resend available in ${formatCooldown(resendCooldown)}`
+                  : "Resend Verification Code"}
               </Button>
             </form>
           ) : (

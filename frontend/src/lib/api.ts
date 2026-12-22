@@ -1,5 +1,5 @@
 const rawApiBase = (process.env.NEXT_PUBLIC_API_URL || "/api/v1").replace(/\/+$/, "");
-const API_BASE =
+export const API_BASE =
   rawApiBase.startsWith("http") && !rawApiBase.endsWith("/api/v1")
     ? `${rawApiBase}/api/v1`
     : rawApiBase;
