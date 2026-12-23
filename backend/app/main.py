@@ -21,6 +21,7 @@ async def lifespan(_: FastAPI):
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT TRUE"))
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_code VARCHAR(12)"))
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_expires_at TIMESTAMPTZ"))
+            conn.execute(text("ALTER TABLE tests ADD COLUMN IF NOT EXISTS max_warnings INTEGER NOT NULL DEFAULT 3"))
     yield
 
 

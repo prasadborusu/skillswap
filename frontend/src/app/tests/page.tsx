@@ -28,6 +28,7 @@ interface TestSummary {
   description?: string | null;
   creator_name: string;
   duration_minutes: number;
+  max_warnings: number;
   question_count: number;
   already_submitted: boolean;
   my_score?: number | null;
@@ -39,6 +40,7 @@ interface ManagedTest {
   description?: string | null;
   pass_key: string;
   duration_minutes: number;
+  max_warnings: number;
   question_count: number;
   submission_count: number;
 }
@@ -48,6 +50,7 @@ interface ActiveExam {
   title: string;
   description?: string | null;
   duration_minutes: number;
+  max_warnings: number;
   questions: {
     id: string;
     question_text: string;
@@ -88,6 +91,7 @@ export default function TestsPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [duration, setDuration] = useState(20);
+  const [maxWarnings, setMaxWarnings] = useState(3);
   const [questions, setQuestions] = useState<QuestionDraft[]>([emptyQuestion()]);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [viewSubsTestId, setViewSubsTestId] = useState<string | null>(null);
@@ -131,13 +135,14 @@ export default function TestsPage() {
     mutationFn: () =>
       apiFetch<ManagedTest>("/tests", {
         method: "POST",
-        body: JSON.stringify({ title, description, duration_minutes: duration, questions }),
+        body: JSON.stringify({ title, description, duration_minutes: duration, max_warnings: maxWarnings, questions }),
       }),
     onSuccess: (created) => {
-      setFeedback(`Test "${created.title}" created! 4-Digit Pass Key: ${created.pass_key}`);
+      setFeedback(`Test "${created.title}" created! 4-Digit Pass Key: ${created.pass_key} (Max ${created.max_warnings} warnings)`);
       setShowCreate(false);
       setTitle("");
       setDescription("");
+      setMaxWarnings(3);
       setQuestions([emptyQuestion()]);
       queryClient.invalidateQueries({ queryKey: ["manage-tests"] });
       queryClient.invalidateQueries({ queryKey: ["student-tests"] });
@@ -232,6 +237,14 @@ export default function TestsPage() {
     }, 1000);
     return () => clearInterval(interval);
   }, [activeExam, handleFinishExam]);
+
+  // Auto-submit if student reaches the configured warning limit
+  useEffect(() => {
+    if (!activeExam) return;
+    if (violations >= activeExam.max_warnings && !examSubmittedRef.current) {
+      handleFinishExam();
+    }
+  }, [activeExam, violations, handleFinishExam]);
 
   // High-Security Lockdown Listeners: Fullscreen exit, Esc, Tab Switch, Copy/Paste/DevTools
   useEffect(() => {
@@ -351,7 +364,7 @@ export default function TestsPage() {
           </div>
           <div className="flex items-center gap-3 sm:gap-4">
             <span className="rounded-full bg-red-500/20 border border-red-400/50 px-3 py-1 text-xs font-semibold text-red-200">
-              Warnings: {violations}
+              Warnings: {violations} / {activeExam.max_warnings}
             </span>
             <span className="flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1 text-sm font-mono font-bold">
               <Clock className="h-4 w-4 text-amber-300" />
@@ -377,7 +390,9 @@ export default function TestsPage() {
               <p className="text-sm text-slate-300">
                 {warningMsg || "You exited fullscreen mode. Exiting or switching tabs is recorded as a security violation."}
               </p>
-              <p className="text-xs font-semibold text-amber-300">Total Security Warnings: {violations}</p>
+              <p className="text-xs font-semibold text-amber-300">
+                Total Security Warnings: {violations} / {activeExam.max_warnings} (Auto-submits at limit)
+              </p>
               <Button size="lg" variant="amber" className="w-full" onClick={reenterFullscreen}>
                 Return to Fullscreen Immediately
               </Button>
@@ -406,7 +421,7 @@ export default function TestsPage() {
                 </div>
                 <div>
                   <p className="text-slate-500">Warnings</p>
-                  <p className="text-base font-bold text-red-600">{violations}</p>
+                  <p className="text-base font-bold text-red-600">{violations} / {activeExam.max_warnings}</p>
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-1">
@@ -592,11 +607,12 @@ export default function TestsPage() {
             <Card className="space-y-4 border-t-4 border-t-cyan-600">
               <CardTitle>Create a New Secure Test (Auto-Generates 4-Digit Pass Key)</CardTitle>
               {createTestMutation.error && <ErrorState message={(createTestMutation.error as Error).message} />}
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-4">
                 <div className="sm:col-span-2">
                   <Input label="Test Title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Data Structures Mid-Term" />
                 </div>
                 <Input label="Duration (Minutes)" type="number" min={1} max={240} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+                <Input label="Warning Limit (Auto-Submit)" type="number" min={1} max={20} value={maxWarnings} onChange={(e) => setMaxWarnings(Number(e.target.value))} />
               </div>
               <Input label="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Topics covered or instructions" />
 
@@ -696,7 +712,7 @@ export default function TestsPage() {
                           </Badge>
                         </div>
                         <p className="text-xs text-slate-500 mt-1">
-                          {t.question_count} questions · {t.duration_minutes} mins · {t.submission_count} submissions
+                          {t.question_count} questions · {t.duration_minutes} mins · Max {t.max_warnings} warnings · {t.submission_count} submissions
                         </p>
                       </div>
                       <div className="flex gap-2">
@@ -761,7 +777,7 @@ export default function TestsPage() {
                       <p className="text-xs text-slate-500 mt-1">By {t.creator_name}</p>
                       {t.description && <p className="mt-2 text-sm text-slate-600">{t.description}</p>}
                       <p className="mt-3 text-xs font-medium text-slate-600">
-                        {t.question_count} Questions · {t.duration_minutes} Minutes
+                        {t.question_count} Questions · {t.duration_minutes} Minutes · Max {t.max_warnings} Warnings
                       </p>
                       {t.already_submitted && t.my_score !== null && (
                         <p className="mt-2 text-sm font-bold text-emerald-700">

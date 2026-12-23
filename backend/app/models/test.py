@@ -16,6 +16,7 @@ class Test(TimestampUUIDMixin, Base):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     pass_key: Mapped[str] = mapped_column(String(4), nullable=False)
     duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    max_warnings: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
 
     questions: Mapped[list["TestQuestion"]] = relationship(

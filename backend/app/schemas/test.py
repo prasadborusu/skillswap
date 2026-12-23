@@ -17,6 +17,7 @@ class TestCreate(BaseModel):
     title: str = Field(min_length=3, max_length=200)
     description: Optional[str] = Field(default=None, max_length=2000)
     duration_minutes: int = Field(default=30, ge=1, le=240)
+    max_warnings: int = Field(default=3, ge=1, le=20)
     questions: list[TestQuestionCreate] = Field(min_length=1, max_length=100)
 
 
@@ -36,6 +37,7 @@ class TestSummaryStudentOut(BaseModel):
     description: Optional[str] = None
     creator_name: str
     duration_minutes: int
+    max_warnings: int
     question_count: int
     already_submitted: bool = False
     my_score: Optional[int] = None
@@ -48,6 +50,7 @@ class TestManageOut(BaseModel):
     description: Optional[str] = None
     pass_key: str
     duration_minutes: int
+    max_warnings: int
     is_active: bool
     question_count: int
     submission_count: int
@@ -63,6 +66,7 @@ class TestStartResponse(BaseModel):
     title: str
     description: Optional[str] = None
     duration_minutes: int
+    max_warnings: int
     questions: list[TestQuestionStudentOut]
 
 

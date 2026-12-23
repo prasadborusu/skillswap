@@ -59,6 +59,7 @@ def list_active_tests(
             description=t.description,
             creator_name=creators.get(t.created_by, "Instructor"),
             duration_minutes=t.duration_minutes,
+            max_warnings=t.max_warnings,
             question_count=len(t.questions),
             already_submitted=t.id in my_subs,
             my_score=my_subs[t.id].score if t.id in my_subs else None,
@@ -95,6 +96,7 @@ def manage_tests(
             description=t.description,
             pass_key=t.pass_key,
             duration_minutes=t.duration_minutes,
+            max_warnings=t.max_warnings,
             is_active=t.is_active,
             question_count=len(t.questions),
             submission_count=sub_counts.get(t.id, 0),
@@ -117,6 +119,7 @@ def create_test(
         description=payload.description,
         pass_key=pass_key,
         duration_minutes=payload.duration_minutes,
+        max_warnings=payload.max_warnings,
         is_active=True,
     )
     db.add(test)
@@ -143,6 +146,7 @@ def create_test(
         description=test.description,
         pass_key=test.pass_key,
         duration_minutes=test.duration_minutes,
+        max_warnings=test.max_warnings,
         is_active=test.is_active,
         question_count=len(payload.questions),
         submission_count=0,
@@ -176,6 +180,7 @@ def start_test(
         title=test.title,
         description=test.description,
         duration_minutes=test.duration_minutes,
+        max_warnings=test.max_warnings,
         questions=[
             TestQuestionStudentOut(
                 id=q.id,

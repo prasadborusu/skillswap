@@ -33,6 +33,7 @@ def test_secure_tests_passkey_and_submission_workflow(client, db_session):
             "title": "Python Basics Quiz",
             "description": "Closed-book 15 min assessment",
             "duration_minutes": 15,
+            "max_warnings": 5,
             "questions": [
                 {
                     "question_text": "Which keyword defines a function in Python?",
@@ -52,6 +53,7 @@ def test_secure_tests_passkey_and_submission_workflow(client, db_session):
     pass_key = test_data["pass_key"]
     assert len(pass_key) == 4
     assert pass_key.isdigit()
+    assert test_data["max_warnings"] == 5
 
     # Wrong pass key rejected
     assert client.post(f"/api/v1/tests/{test_id}/start", json={"pass_key": "0000"}, headers=student_h).status_code == 403
@@ -59,6 +61,7 @@ def test_secure_tests_passkey_and_submission_workflow(client, db_session):
     # Valid pass key starts test and hides correct_option
     started = client.post(f"/api/v1/tests/{test_id}/start", json={"pass_key": pass_key}, headers=student_h)
     assert started.status_code == 200
+    assert started.json()["max_warnings"] == 5
     q_id = started.json()["questions"][0]["id"]
     assert "correct_option" not in started.json()["questions"][0]
 
